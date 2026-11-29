@@ -258,6 +258,7 @@ ITEM: ATOMS id type x y z
                                   "ITEM: BOX BOUNDS pp pp pp\n0 10\n0 10\n0 10\n"
                                   "ITEM: ATOMS id type x y z\n" + rows;
             auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+            CHECK_THROWS_AS(file.read(), FormatError);
             CHECK_THROWS_WITH(file.read(), message);
         };
         reject("0 1 0 0 0\n2 1 0 0 0\n3 1 0 0 0\n",
@@ -268,6 +269,18 @@ ITEM: ATOMS id type x y z
                "LAMMPS atom id 7 is outside 1..3; non-contiguous ids are not supported");
         reject("1 1 0 0 0\n1 1 0 0 0\n3 1 0 0 0\n",
                "found atoms with the same ID in LAMMPS format: 1 is already present");
+
+        // the extreme 64-bit values are read as integers, and are outside the range
+        reject(
+            "9223372036854775807 1 0 0 0\n2 1 0 0 0\n3 1 0 0 0\n",
+            "LAMMPS atom id 9223372036854775807 is outside 1..3; "
+            "non-contiguous ids are not supported"
+        );
+        reject(
+            "-9223372036854775808 1 0 0 0\n2 1 0 0 0\n3 1 0 0 0\n",
+            "LAMMPS atom id -9223372036854775808 is outside 1..3; "
+            "non-contiguous ids are not supported"
+        );
     }
 
     SECTION("Errors") {
