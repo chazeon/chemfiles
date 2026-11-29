@@ -750,6 +750,12 @@ optional<uint64_t> LAMMPSTrajectoryFormat::forward() {
                     "LAMMPS trajectory, got '{}'", line
                 );
             }
+            if (item->find("abc origin") != std::string_view::npos) {
+                throw format_error(
+                    "general triclinic LAMMPS dumps (ITEM: BOX BOUNDS abc origin) "
+                    "are not supported"
+                );
+            }
         }
     }
 

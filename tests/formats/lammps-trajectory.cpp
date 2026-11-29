@@ -231,6 +231,23 @@ TEST_CASE("Read files in LAMMPS Atom format") {
     }
 
     SECTION("Errors") {
+        std::string general_triclinic(R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+1
+ITEM: BOX BOUNDS abc origin
+1.0 0.0 0.0
+0.0 1.0 0.0
+0.0 0.0 1.0
+0.0 0.0 0.0
+ITEM: ATOMS id type x y z
+1 1 0 0 0
+)");
+        CHECK_THROWS_WITH(
+            Trajectory::memory_reader(general_triclinic.data(), general_triclinic.size(), "LAMMPS").read(),
+            "general triclinic LAMMPS dumps (ITEM: BOX BOUNDS abc origin) are not supported"
+        );
+
         // ITEM: TIMESTEP issues
         auto file = Trajectory("data/lammps/bad/timestep-no-item.lammpstrj");
         CHECK_THROWS_WITH(file.read(), "can not read next step as LAMMPS format: expected an ITEM entry");
