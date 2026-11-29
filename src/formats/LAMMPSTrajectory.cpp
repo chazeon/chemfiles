@@ -456,7 +456,7 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
             );
         }
 
-        size_t atomid = i;
+        size_t row = i;
         if (atomid_column) {
             // LAMMPS uses atom IDs that start with 1; the atoms are ordered by ID after the loop
             auto id = parse<int64_t>(splitted[*atomid_column]);
@@ -470,8 +470,8 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
             if (implicit_ids && id != static_cast<int64_t>(i) + 1) {
                 implicit_ids = false;
                 ids.reserve(natoms);
-                for (size_t row = 0; row < i; ++row) {
-                    ids.push_back(static_cast<int64_t>(row) + 1);
+                for (size_t prior = 0; prior < i; ++prior) {
+                    ids.push_back(static_cast<int64_t>(prior) + 1);
                 }
             }
             if (!implicit_ids) {
@@ -479,7 +479,7 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
             }
         }
 
-        auto& atom = frame[atomid];
+        auto& atom = frame[row];
         for (size_t j = 0; j < fields.size(); ++j) {
             switch (fields[j].kind) {
             case TYPE:
@@ -493,91 +493,91 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
                 break;
             case POSX:
                 if (use_pos_repr == WRAPPED) {
-                    positions[atomid][0] = parse<double>(splitted[j]);
+                    positions[row][0] = parse<double>(splitted[j]);
                 }
                 break;
             case POSY:
                 if (use_pos_repr == WRAPPED) {
-                    positions[atomid][1] = parse<double>(splitted[j]);
+                    positions[row][1] = parse<double>(splitted[j]);
                 }
                 break;
             case POSZ:
                 if (use_pos_repr == WRAPPED) {
-                    positions[atomid][2] = parse<double>(splitted[j]);
+                    positions[row][2] = parse<double>(splitted[j]);
                 }
                 break;
             case POSXS:
                 if (use_pos_repr == SCALED) {
                     // store scaled position (same for POSYS and POSZS)
                     // transform at the end when all three coordinates are known
-                    positions[atomid][0] = parse<double>(splitted[j]);
+                    positions[row][0] = parse<double>(splitted[j]);
                 }
                 break;
             case POSYS:
                 if (use_pos_repr == SCALED) {
-                    positions[atomid][1] = parse<double>(splitted[j]);
+                    positions[row][1] = parse<double>(splitted[j]);
                 }
                 break;
             case POSZS:
                 if (use_pos_repr == SCALED) {
-                    positions[atomid][2] = parse<double>(splitted[j]);
+                    positions[row][2] = parse<double>(splitted[j]);
                 }
                 break;
             case POSXU:
                 if (use_pos_repr == UNWRAPPED) {
-                    positions[atomid][0] = parse<double>(splitted[j]);
+                    positions[row][0] = parse<double>(splitted[j]);
                 }
                 break;
             case POSYU:
                 if (use_pos_repr == UNWRAPPED) {
-                    positions[atomid][1] = parse<double>(splitted[j]);
+                    positions[row][1] = parse<double>(splitted[j]);
                 }
                 break;
             case POSZU:
                 if (use_pos_repr == UNWRAPPED) {
-                    positions[atomid][2] = parse<double>(splitted[j]);
+                    positions[row][2] = parse<double>(splitted[j]);
                 }
                 break;
             case POSXSU:
                 if (use_pos_repr == SCALED_UNWRAPPED) {
                     // store scaled position (same for POSYSU and POSZSU)
                     // transform at the end when all three coordinates are known
-                    positions[atomid][0] = parse<double>(splitted[j]);
+                    positions[row][0] = parse<double>(splitted[j]);
                 }
                 break;
             case POSYSU:
                 if (use_pos_repr == SCALED_UNWRAPPED) {
-                    positions[atomid][1] = parse<double>(splitted[j]);
+                    positions[row][1] = parse<double>(splitted[j]);
                 }
                 break;
             case POSZSU:
                 if (use_pos_repr == SCALED_UNWRAPPED) {
-                    positions[atomid][2] = parse<double>(splitted[j]);
+                    positions[row][2] = parse<double>(splitted[j]);
                 }
                 break;
             case IMGX:
                 assert(images);
-                (*images)[atomid][0] = parse<int>(splitted[j]);
+                (*images)[row][0] = parse<int>(splitted[j]);
                 break;
             case IMGY:
                 assert(images);
-                (*images)[atomid][1] = parse<int>(splitted[j]);
+                (*images)[row][1] = parse<int>(splitted[j]);
                 break;
             case IMGZ:
                 assert(images);
-                (*images)[atomid][2] = parse<int>(splitted[j]);
+                (*images)[row][2] = parse<int>(splitted[j]);
                 break;
             case VELX:
                 assert(velocities);
-                (*velocities)[atomid][0] = parse<double>(splitted[j]);
+                (*velocities)[row][0] = parse<double>(splitted[j]);
                 break;
             case VELY:
                 assert(velocities);
-                (*velocities)[atomid][1] = parse<double>(splitted[j]);
+                (*velocities)[row][1] = parse<double>(splitted[j]);
                 break;
             case VELZ:
                 assert(velocities);
-                (*velocities)[atomid][2] = parse<double>(splitted[j]);
+                (*velocities)[row][2] = parse<double>(splitted[j]);
                 break;
             case CHARGE: {
                 double charge = parse<double>(splitted[j]);
