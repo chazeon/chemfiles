@@ -113,12 +113,22 @@ static std::vector<uint32_t> rows_by_id(const std::vector<int64_t>& ids) {
     return order;
 }
 
-// An atom ID is an integer; any other token in the ID column is a format error
+// An atom ID is a signed 64-bit integer; any other token in the ID column is a format error.
+// parse<int64_t> reads a bare sign as zero, so the token must also start with a digit.
 static int64_t parse_atom_id(std::string_view token) {
+    auto malformed = [token]() {
+        return format_error("expected a signed 64-bit integer as LAMMPS atom ID, got '{}'", token);
+    };
+    const auto digits = (!token.empty() && (token[0] == '+' || token[0] == '-'))
+                            ? token.substr(1)
+                            : token;
+    if (digits.empty() || !is_ascii_digit(digits[0])) {
+        throw malformed();
+    }
     try {
         return parse<int64_t>(token);
     } catch (const Error&) {
-        throw format_error("LAMMPS atom IDs must be integers, got '{}'", token);
+        throw malformed();
     }
 }
 
