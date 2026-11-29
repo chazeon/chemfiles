@@ -113,6 +113,15 @@ static std::vector<uint32_t> rows_by_id(const std::vector<int64_t>& ids) {
     return order;
 }
 
+// An atom ID is an integer; any other token in the ID column is a format error
+static int64_t parse_atom_id(std::string_view token) {
+    try {
+        return parse<int64_t>(token);
+    } catch (const Error&) {
+        throw format_error("LAMMPS atom IDs must be integers, got '{}'", token);
+    }
+}
+
 std::array<double, 3> LAMMPSTrajectoryFormat::read_cell(Frame& frame) {
     auto line = file_.readline();
     auto item = get_item(line);
@@ -459,7 +468,7 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
         size_t row = i;
         if (atomid_column) {
             // LAMMPS uses atom IDs that start with 1; the atoms are ordered by ID after the loop
-            auto id = parse<int64_t>(splitted[*atomid_column]);
+            auto id = parse_atom_id(splitted[*atomid_column]);
             if (id < 1) {
                 throw format_error("LAMMPS atom IDs must be positive, got {}", id);
             }

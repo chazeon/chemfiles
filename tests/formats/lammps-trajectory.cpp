@@ -470,6 +470,17 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
             Trajectory::memory_reader(negative.data(), negative.size(), "LAMMPS").read(),
             "LAMMPS atom IDs must be positive, got -1"
         );
+
+        // tokens that are not integers, or do not fit in 64 bits, name the token
+        for (const auto* token : {"1.5", "abc", "9223372036854775808"}) {
+            auto malformed = id_snapshot(
+                2, "id type x y z", std::string(token) + " 1 0 0 0\n2 1 0 0 0\n"
+            );
+            CHECK_THROWS_WITH(
+                Trajectory::memory_reader(malformed.data(), malformed.size(), "LAMMPS").read(),
+                "LAMMPS atom IDs must be integers, got '" + std::string(token) + "'"
+            );
+        }
     }
 }
 
