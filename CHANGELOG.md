@@ -5,6 +5,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Next Release (current master)
 
+### Changes in supported formats
+
+- LAMMPS trajectory files written with `dump_modify triclinic/general`
+  (`ITEM: BOX BOUNDS abc origin`) are rejected with an explicit error, instead
+  of a field-count error.
+
 ## 0.11.0 (6 Oct 2025)
 
 ### Deprecation and removals

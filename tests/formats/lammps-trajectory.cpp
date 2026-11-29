@@ -229,6 +229,40 @@ TEST_CASE("Read files in LAMMPS Atom format") {
         CHECK(!frame.get("is_unwrapped").value().as_bool());
     }
 
+    SECTION("General triclinic boxes are rejected") {
+        // dump_modify triclinic/general: LAMMPS writes the box vectors and origin,
+        // with four values per row
+        auto dump_with_header = [](const std::string& header) {
+            return "ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n1\n" + header +
+                   "\n1.0 0.0 0.0 0.0\n0.0 1.0 0.0 0.0\n0.0 0.0 1.0 0.0\n"
+                   "ITEM: ATOMS id type x y z\n1 1 0 0 0\n";
+        };
+        const auto* message =
+            "general triclinic LAMMPS dumps (ITEM: BOX BOUNDS abc origin) are not supported";
+
+        for (const auto& header : {
+                 std::string("ITEM: BOX BOUNDS abc origin pp pp pp"),
+                 std::string("ITEM: BOX BOUNDS abc origin"),
+                 std::string("ITEM: BOX BOUNDS abc  origin pp pp pp"),
+                 std::string("ITEM: BOX BOUNDS abc\torigin pp pp pp"),
+             }) {
+            auto content = dump_with_header(header);
+            CHECK_THROWS_WITH(
+                Trajectory::memory_reader(content.data(), content.size(), "LAMMPS"), message
+            );
+        }
+
+        // other headers are not general triclinic: they fail with their own error
+        auto content = dump_with_header("ITEM: BOX BOUNDS xabc origin_extra pp pp pp");
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        try {
+            file.read();
+            FAIL("expected a format error");
+        } catch (const FormatError& error) {
+            CHECK(std::string(error.what()).find("general triclinic") == std::string::npos);
+        }
+    }
+
     SECTION("Errors") {
         // ITEM: TIMESTEP issues
         auto file = Trajectory("data/lammps/bad/timestep-no-item.lammpstrj");

@@ -59,12 +59,42 @@ static optional<std::string_view> get_item(std::string_view line) {
     return trim(splitted[1]);
 }
 
+// Whitespace-separated tokens of an item, so that "abc  origin" and tabs match too
+static std::vector<std::string_view> header_tokens(std::string_view item) {
+    std::vector<std::string_view> tokens;
+    const char* whitespace = " \t\r\n";
+    auto begin = item.find_first_not_of(whitespace);
+    while (begin != std::string_view::npos) {
+        auto end = item.find_first_of(whitespace, begin);
+        tokens.push_back(item.substr(begin, end - begin));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        begin = item.find_first_not_of(whitespace, end);
+    }
+    return tokens;
+}
+
+// "BOX BOUNDS abc origin ..." is a general triclinic box (dump_modify triclinic/general),
+// with four values per row; the boundary flags after the two names are not checked
+static bool is_general_triclinic_bounds(std::string_view item) {
+    auto tokens = header_tokens(item);
+    return tokens.size() >= 4 && tokens[0] == "BOX" && tokens[1] == "BOUNDS" &&
+           tokens[2] == "abc" && tokens[3] == "origin";
+}
+
 std::array<double, 3> LAMMPSTrajectoryFormat::read_cell(Frame& frame) {
     auto line = file_.readline();
     auto item = get_item(line);
     try {
         if (!item) {
             throw format_error("expected an ITEM entry in LAMMPS format, got '{}'", line);
+        }
+        if (is_general_triclinic_bounds(*item)) {
+            throw format_error(
+                "general triclinic LAMMPS dumps (ITEM: BOX BOUNDS abc origin) "
+                "are not supported"
+            );
         }
         auto splitted = split(*item, ' ');
         if (splitted[0] == "BOX" && splitted[1] == "BOUNDS") {
@@ -718,6 +748,12 @@ optional<uint64_t> LAMMPSTrajectoryFormat::forward() {
                 throw format_error(
                     "expected 'ITEM: BOX BOUNDS' after the number of atoms in "
                     "LAMMPS trajectory, got '{}'", line
+                );
+            }
+            if (is_general_triclinic_bounds(*item)) {
+                throw format_error(
+                    "general triclinic LAMMPS dumps (ITEM: BOX BOUNDS abc origin) "
+                    "are not supported"
                 );
             }
         }
