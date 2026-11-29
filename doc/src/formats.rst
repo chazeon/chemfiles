@@ -28,12 +28,15 @@ constructor to manually specify which format to use.
 
 
 - **LAMMPS** format corresponds to trajectory files written by the LAMMPS `dump
-  <https://lammps.sandia.gov/doc/dump.html>`_ command. With an ID column, an atom's
-  index is its zero-based rank among the IDs of the frame: a dump of a group or a
-  region has IDs that are not 1..N, and an index refers to a different atom when the
-  set of dumped atoms changes between frames. Without an ID column, the file order is
-  used. LAMMPS does not sort the dumped atoms by ID unless ``dump_modify sort id`` is
-  used.
+  <https://lammps.sandia.gov/doc/dump.html>`_ command. The atom IDs can be
+  non-consecutive, as in group, region or threshold dumps, or after atoms are
+  deleted. With an ``id`` column, the atoms of a frame are ordered by ID, and an
+  atom's index is its zero-based rank among the IDs of the frame. The ``id`` column
+  is used for this ordering only and is not stored as an atom property. An index can
+  refer to a different atom when the set of dumped atoms changes between frames.
+  Without an ``id`` column, the file order is used. For atom and custom dumps, LAMMPS
+  writes the atoms unsorted by default; ``dump_modify sort id`` writes them in ID
+  order.
 - **LAMMPS Data** format corresponds to LAMMPS data files, as read by the LAMMPS
   `read_data <https://lammps.sandia.gov/doc/read_data.html>`_ command.
 
