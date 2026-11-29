@@ -279,6 +279,91 @@ ITEM: ATOMS id type x y z
         CHECK(frame[1].type() == "2");
     }
 
+    SECTION("Atom IDs near the 64-bit limit, with velocities, images and custom columns") {
+        // ids are read as integers, so that 64-bit values stay exact; the rows are shuffled
+        std::string content = R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+3
+ITEM: BOX BOUNDS pp pp pp
+0 10
+0 10
+0 10
+ITEM: ATOMS id type x y z vx vy vz ix iy iz foo
+9223372036854775807 1 3 3 3 0.3 0.3 0.3 0 0 0 30
+5 1 1 1 1 0.1 0.1 0.1 1 0 0 10
+9223372036854775806 2 2 2 2 0.2 0.2 0.2 0 0 1 20
+ITEM: TIMESTEP
+1
+ITEM: NUMBER OF ATOMS
+2
+ITEM: BOX BOUNDS pp pp pp
+0 10
+0 10
+0 10
+ITEM: ATOMS type x y z
+1 4 4 4
+2 5 5 5
+)";
+
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        CHECK(file.size() == 2);
+
+        auto frame = file.read();
+        CHECK(frame.size() == 3);
+        auto positions = frame.positions();
+        // sorted: 5, 9223372036854775806, 9223372036854775807; the image flags unwrap them
+        CHECK(approx_eq(positions[0], Vector3D(11.0, 1.0, 1.0), 1e-9));
+        CHECK(approx_eq(positions[1], Vector3D(2.0, 2.0, 12.0), 1e-9));
+        CHECK(approx_eq(positions[2], Vector3D(3.0, 3.0, 3.0), 1e-9));
+        auto velocities = *frame.velocities();
+        CHECK(approx_eq(velocities[0], Vector3D(0.1, 0.1, 0.1), 1e-9));
+        CHECK(approx_eq(velocities[1], Vector3D(0.2, 0.2, 0.2), 1e-9));
+        CHECK(approx_eq(velocities[2], Vector3D(0.3, 0.3, 0.3), 1e-9));
+        CHECK(frame[0].type() == "1");
+        CHECK(frame[1].type() == "2");
+        CHECK(frame[2].type() == "1");
+        CHECK(frame[0].get("foo")->as_double() == 10.0);
+        CHECK(frame[1].get("foo")->as_double() == 20.0);
+        CHECK(frame[2].get("foo")->as_double() == 30.0);
+
+        // a smaller snapshot without an id column is read in file order
+        frame = file.read();
+        CHECK(frame.size() == 2);
+        CHECK(approx_eq(frame.positions()[0], Vector3D(4.0, 4.0, 4.0), 1e-9));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(5.0, 5.0, 5.0), 1e-9));
+    }
+
+    SECTION("Invalid atom IDs are rejected with the token") {
+        auto reject = [](const char* token, const char* message) {
+            std::string content = std::string(R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+1
+ITEM: BOX BOUNDS pp pp pp
+0 10
+0 10
+0 10
+ITEM: ATOMS id type x y z
+)") + token + " 1 1 1 1\n";
+            auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+            CHECK_THROWS_WITH(file.read(), message);
+        };
+        reject("-3", "LAMMPS atom IDs must be positive, got '-3'");
+        reject("+", "invalid LAMMPS atom ID '+': expected an integer");
+        reject("++2", "invalid LAMMPS atom ID '++2': expected an integer");
+        reject("2.5", "invalid LAMMPS atom ID '2.5': expected an integer");
+        reject("1e3", "invalid LAMMPS atom ID '1e3': expected an integer");
+        reject(
+            "9223372036854775808",
+            "LAMMPS atom ID '9223372036854775808' does not fit in a 64-bit integer"
+        );
+        reject(
+            "99999999999999999999999",
+            "LAMMPS atom ID '99999999999999999999999' does not fit in a 64-bit integer"
+        );
+    }
+
     SECTION("Errors") {
         // ITEM: TIMESTEP issues
         auto file = Trajectory("data/lammps/bad/timestep-no-item.lammpstrj");
@@ -381,7 +466,7 @@ ITEM: ATOMS id type x y z
 2 1 2 2 2
 )");
         auto zero = Trajectory::memory_reader(zero_id.data(), zero_id.size(), "LAMMPS");
-        CHECK_THROWS_WITH(zero.read(), "LAMMPS atom IDs must be positive, got 0");
+        CHECK_THROWS_WITH(zero.read(), "LAMMPS atom IDs must be positive, got '0'");
 
         CHECK_THROWS_WITH(
             Trajectory("data/lammps/bad/items-after-atoms.lammpstrj"),

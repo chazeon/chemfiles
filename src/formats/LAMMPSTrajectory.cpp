@@ -1,10 +1,12 @@
 // Chemfiles, a modern library for chemistry file reading and writing
 // Copyright (C) Guillaume Fraux and contributors -- BSD license
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 
 #include <array>
@@ -58,6 +60,34 @@ static optional<std::string_view> get_item(std::string_view line) {
         return nullopt;
     }
     return trim(splitted[1]);
+}
+
+// LAMMPS atom IDs are positive 64-bit integers. Other spellings get a diagnostic that shows
+// the token, instead of the generic error of the number parser.
+static int64_t parse_atom_id(std::string_view token) {
+    const bool negative = !token.empty() && token[0] == '-';
+    const size_t start = (!token.empty() && (token[0] == '-' || token[0] == '+')) ? 1 : 0;
+    bool digits = token.size() > start;
+    for (size_t i = start; i < token.size(); ++i) {
+        digits = digits && token[i] >= '0' && token[i] <= '9';
+    }
+    if (!digits) {
+        throw format_error("invalid LAMMPS atom ID '{}': expected an integer", token);
+    }
+
+    const auto max = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+    uint64_t magnitude = 0;
+    for (size_t i = start; i < token.size(); ++i) {
+        auto digit = static_cast<uint64_t>(token[i] - '0');
+        if (magnitude > (max - digit) / 10) {
+            throw format_error("LAMMPS atom ID '{}' does not fit in a 64-bit integer", token);
+        }
+        magnitude = magnitude * 10 + digit;
+    }
+    if (negative || magnitude == 0) {
+        throw format_error("LAMMPS atom IDs must be positive, got '{}'", token);
+    }
+    return static_cast<int64_t>(magnitude);
 }
 
 std::array<double, 3> LAMMPSTrajectoryFormat::read_cell(Frame& frame) {
@@ -384,47 +414,69 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
     auto positions = frame.positions();
     auto velocities = frame.velocities();
 
-    // Atoms are stored in ID order. Dumps do not list them in that order (LAMMPS does
-    // not sort them by default), and IDs can have gaps after atoms were deleted, so an
-    // atom is stored at its rank among the IDs of the frame.
+    // Atoms are stored in ID order. Dumps do not always list them in that order (LAMMPS does
+    // not sort them by default), and IDs can have gaps after atoms were deleted, so an atom is
+    // stored at its rank among the IDs of the frame. While the IDs ascend, the rank of a row is
+    // its index, so the rows are read as they come. When an ID breaks the order, the rows of the
+    // step are read again, in the order of their IDs.
+    const auto first_row = file_.tellpos();
+    bool sorted = false;
     std::vector<std::string> lines;
-    lines.reserve(natoms);
-    for (size_t i = 0; i < natoms; ++i) {
-        lines.emplace_back(file_.readline());
-        auto splitted = split(lines.back(), ' ');
+    std::vector<size_t> rows;
+    optional<int64_t> previous_id;
+
+    auto check_fields = [&](std::string_view line) {
+        auto splitted = split(line, ' ');
         if (splitted.size() != fields.size()) {
             throw format_error(
                 "LAMMPS atom line has wrong number of fields: expected {} got {}",
                 fields.size(), splitted.size()
             );
         }
-    }
+        return splitted;
+    };
 
-    std::vector<size_t> rows(natoms);
-    std::iota(rows.begin(), rows.end(), size_t(0));
-    if (atomid_column) {
-        std::vector<int64_t> ids(natoms);
-        for (size_t i = 0; i < natoms; ++i) {
-            ids[i] = parse<int64_t>(split(lines[i], ' ')[*atomid_column]);
-            // LAMMPS uses atom IDs that start with 1
-            if (ids[i] < 1) {
-                throw format_error("LAMMPS atom IDs must be positive, got {}", ids[i]);
+    size_t i = 0;
+    while (i < natoms) {
+        size_t atomid = i;
+        std::vector<std::string_view> splitted;
+        if (sorted) {
+            splitted = split(lines[rows[i]], ' ');
+        } else {
+            splitted = check_fields(file_.readline());
+            if (atomid_column) {
+                auto id = parse_atom_id(splitted[*atomid_column]);
+                if (previous_id && id <= *previous_id) {
+                    // the IDs do not ascend: read the rows again, keeping them, and sort them
+                    sorted = true;
+                    file_.seekpos(first_row);
+                    lines.reserve(natoms);
+                    std::vector<int64_t> ids;
+                    ids.reserve(natoms);
+                    for (size_t row = 0; row < natoms; ++row) {
+                        lines.emplace_back(file_.readline());
+                        ids.push_back(parse_atom_id(check_fields(lines.back())[*atomid_column]));
+                    }
+                    rows.resize(natoms);
+                    std::iota(rows.begin(), rows.end(), size_t(0));
+                    std::sort(rows.begin(), rows.end(), [&ids](size_t a, size_t b) {
+                        return ids[a] < ids[b];
+                    });
+                    for (size_t rank = 1; rank < natoms; ++rank) {
+                        if (ids[rows[rank]] == ids[rows[rank - 1]]) {
+                            throw format_error(
+                                "found atoms with the same ID in LAMMPS format: {} is already "
+                                "present",
+                                ids[rows[rank]]);
+                        }
+                    }
+                    i = 0;
+                    continue;
+                }
+                previous_id = id;
             }
         }
-        std::sort(rows.begin(), rows.end(), [&ids](size_t a, size_t b) {
-            return ids[a] < ids[b];
-        });
-        for (size_t i = 1; i < natoms; ++i) {
-            if (ids[rows[i]] == ids[rows[i - 1]]) {
-                throw format_error(
-                    "found atoms with the same ID in LAMMPS format: {} is already present",
-                    ids[rows[i]]);
-            }
-        }
-    }
 
-    for (size_t atomid = 0; atomid < natoms; ++atomid) {
-        auto splitted = split(lines[rows[atomid]], ' ');
         auto& atom = frame[atomid];
         for (size_t j = 0; j < fields.size(); ++j) {
             switch (fields[j].kind) {
@@ -544,6 +596,7 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
                 unreachable();
             }
         }
+        ++i;
     }
 
     if (use_pos_repr == SCALED || use_pos_repr == SCALED_UNWRAPPED) {
