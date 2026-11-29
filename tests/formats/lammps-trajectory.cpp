@@ -404,6 +404,42 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
         CHECK(approx_eq(frame.positions()[0], Vector3D(1003, 3, 3), 1e-9));
     }
 
+    SECTION("Two shuffled frames of one length, with different sets and permutations") {
+        // the second frame is not the first with new values: its IDs and its order differ
+        std::string content = id_snapshot(3, "id type x y z", "9 1 9 9 9\n2 1 2 2 2\n5 1 5 5 5\n") +
+                              id_snapshot(
+                                  3, "id type x y z", "4 1 40 40 40\n7 1 70 70 70\n1 1 10 10 10\n"
+                              );
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(2, 2, 2), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(5, 5, 5), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(9, 9, 9), 1e-12));
+        frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(10, 10, 10), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(40, 40, 40), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(70, 70, 70), 1e-12));
+    }
+
+    SECTION("Ascending IDs with a gap after 1..k, and the largest 64-bit ID") {
+        // 1, 2, 4 is ascending: no atom moves, the rank of 4 is 2
+        auto ascending = id_snapshot(3, "id type x y z", "1 1 1 1 1\n2 1 2 2 2\n4 1 4 4 4\n");
+        auto ascending_file =
+            Trajectory::memory_reader(ascending.data(), ascending.size(), "LAMMPS");
+        auto ascending_frame = ascending_file.read();
+        CHECK(approx_eq(ascending_frame.positions()[2], Vector3D(4, 4, 4), 1e-12));
+
+        // the largest 64-bit ID is ordered after the others, and is not a duplicate
+        auto largest = id_snapshot(
+            3, "id type x y z", "9223372036854775807 1 9 9 9\n5 1 5 5 5\n7 1 7 7 7\n"
+        );
+        auto largest_file = Trajectory::memory_reader(largest.data(), largest.size(), "LAMMPS");
+        auto largest_frame = largest_file.read();
+        CHECK(approx_eq(largest_frame.positions()[0], Vector3D(5, 5, 5), 1e-12));
+        CHECK(approx_eq(largest_frame.positions()[1], Vector3D(7, 7, 7), 1e-12));
+        CHECK(approx_eq(largest_frame.positions()[2], Vector3D(9, 9, 9), 1e-12));
+    }
+
     SECTION("Duplicate, zero and negative IDs are format errors") {
         auto duplicate = id_snapshot(3, "id type x y z", "9 1 0 0 0\n2 1 0 0 0\n9 1 0 0 0\n");
         auto duplicate_file =
@@ -412,6 +448,17 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
         CHECK_THROWS_WITH(
             Trajectory::memory_reader(duplicate.data(), duplicate.size(), "LAMMPS").read(),
             "found atoms with the same ID in LAMMPS format: 9 is already present"
+        );
+
+        // a duplicate among large IDs, which are sorted rather than indexed
+        auto sparse_duplicate = id_snapshot(
+            3, "id type x y z", "1000000000 1 0 0 0\n5 1 0 0 0\n1000000000 1 0 0 0\n"
+        );
+        CHECK_THROWS_WITH(
+            Trajectory::memory_reader(
+                sparse_duplicate.data(), sparse_duplicate.size(), "LAMMPS"
+            ).read(),
+            "found atoms with the same ID in LAMMPS format: 1000000000 is already present"
         );
 
         auto zero = id_snapshot(2, "id type x y z", "0 1 0 0 0\n2 1 0 0 0\n");

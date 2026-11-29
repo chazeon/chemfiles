@@ -64,11 +64,16 @@ static optional<std::string_view> get_item(std::string_view line) {
 }
 
 // The rows of a step in the order of their atom IDs, which is the order of the atoms in the frame.
-// A dense table indexed by ID is used while the largest ID is small compared to the number of
-// atoms, and a sort otherwise. Duplicate IDs are a format error.
-static std::vector<size_t> rows_by_id(const std::vector<int64_t>& ids) {
+// A dense table indexed by ID is used while the largest ID is at most 2N + 16, and a sort
+// otherwise. Duplicate IDs are a format error.
+static std::vector<uint32_t> rows_by_id(const std::vector<int64_t>& ids) {
     const size_t natoms = ids.size();
-    std::vector<size_t> order;
+    // rows are kept as 32-bit indices, and the largest value is the "no row" marker
+    const auto none = std::numeric_limits<uint32_t>::max();
+    if (natoms >= none) {
+        throw format_error("too many atoms in a LAMMPS step to order them by ID: {}", natoms);
+    }
+    std::vector<uint32_t> order;
     if (natoms == 0) {
         return order;
     }
@@ -79,15 +84,14 @@ static std::vector<size_t> rows_by_id(const std::vector<int64_t>& ids) {
             "found atoms with the same ID in LAMMPS format: {} is already present", id
         );
     };
-    if (largest <= static_cast<int64_t>(4 * natoms + 16)) {
-        const size_t none = std::numeric_limits<size_t>::max();
-        std::vector<size_t> row_of_id(static_cast<size_t>(largest) + 1, none);
+    if (largest <= static_cast<int64_t>(2 * natoms + 16)) {
+        std::vector<uint32_t> row_of_id(static_cast<size_t>(largest) + 1, none);
         for (size_t row = 0; row < natoms; ++row) {
             auto& slot = row_of_id[static_cast<size_t>(ids[row])];
             if (slot != none) {
                 throw duplicate(ids[row]);
             }
-            slot = row;
+            slot = static_cast<uint32_t>(row);
         }
         for (const auto row : row_of_id) {
             if (row != none) {
@@ -96,8 +100,8 @@ static std::vector<size_t> rows_by_id(const std::vector<int64_t>& ids) {
         }
     } else {
         order.resize(natoms);
-        std::iota(order.begin(), order.end(), size_t(0));
-        std::sort(order.begin(), order.end(), [&ids](size_t a, size_t b) {
+        std::iota(order.begin(), order.end(), uint32_t(0));
+        std::sort(order.begin(), order.end(), [&ids](uint32_t a, uint32_t b) {
             return ids[a] < ids[b];
         });
         for (size_t rank = 1; rank < natoms; ++rank) {
@@ -435,12 +439,12 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
 
     // The atoms of the frame are the rows of the step, in ascending order of their IDs. IDs may
     // have gaps (atoms that are not dumped, or deleted), so the order is found from the IDs.
+    // The IDs are stored once one of them differs from its row + 1: a step whose IDs are 1..N in
+    // order needs no storage, and the rank of each row is its index.
     std::vector<int64_t> ids;
+    bool implicit_ids = true;
     bool ascending = true;
     optional<int64_t> previous_id;
-    if (atomid_column) {
-        ids.reserve(natoms);
-    }
 
     for (size_t i = 0; i < natoms; ++i) {
         auto line = file_.readline();
@@ -463,7 +467,16 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
                 ascending = false;
             }
             previous_id = id;
-            ids.push_back(id);
+            if (implicit_ids && id != static_cast<int64_t>(i) + 1) {
+                implicit_ids = false;
+                ids.reserve(natoms);
+                for (size_t row = 0; row < i; ++row) {
+                    ids.push_back(static_cast<int64_t>(row) + 1);
+                }
+            }
+            if (!implicit_ids) {
+                ids.push_back(id);
+            }
         }
 
         auto& atom = frame[atomid];
@@ -587,38 +600,47 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
         }
     }
 
+    if (atomid_column && ascending) {
+        std::vector<int64_t>().swap(ids);
+    }
     if (atomid_column && !ascending) {
         // the IDs are not in ascending order: move the atoms to the ranks of their IDs. The order
-        // only changes with the IDs, so it is kept for the next step with the same IDs.
+        // only changes with the IDs, so it is kept for the next step with the same IDs. The new
+        // order is complete before the cache is replaced; the replacement is by moves, which do
+        // not throw, so that the cache always holds an order and the IDs it was made from.
         if (ids != previous_ids_) {
-            previous_order_ = rows_by_id(ids);
-            previous_ids_ = ids;
+            auto order = rows_by_id(ids);
+            previous_order_ = std::move(order);
+            previous_ids_ = std::move(ids);
+        } else {
+            std::vector<int64_t>().swap(ids);
         }
         const auto& order = previous_order_;
-        // slot r gets the atom of row order[r]. Atoms are moved by swaps: row_at[slot] is the row
-        // of the atom in slot, and slot_of[row] the slot of that atom
-        std::vector<size_t> row_at(natoms);
-        std::vector<size_t> slot_of(natoms);
-        std::iota(row_at.begin(), row_at.end(), size_t(0));
-        std::iota(slot_of.begin(), slot_of.end(), size_t(0));
-        for (size_t rank = 0; rank < natoms; ++rank) {
-            auto slot = slot_of[order[rank]];
-            if (slot == rank) {
+
+        // Slot r gets the atom of row order[r]. Following the cycles of this permutation, one
+        // swap per element of each cycle moves every atom to its slot; the visited bits mark
+        // the elements already placed.
+        std::vector<bool> visited(natoms, false);
+        for (size_t start = 0; start < natoms; ++start) {
+            if (visited[start]) {
                 continue;
             }
-            std::swap(frame[rank], frame[slot]);
-            std::swap(positions[rank], positions[slot]);
-            if (velocities) {
-                std::swap((*velocities)[rank], (*velocities)[slot]);
+            visited[start] = true;
+            size_t current = start;
+            size_t next = order[current];
+            while (next != start) {
+                std::swap(frame[current], frame[next]);
+                std::swap(positions[current], positions[next]);
+                if (velocities) {
+                    std::swap((*velocities)[current], (*velocities)[next]);
+                }
+                if (images) {
+                    std::swap((*images)[current], (*images)[next]);
+                }
+                visited[next] = true;
+                current = next;
+                next = order[current];
             }
-            if (images) {
-                std::swap((*images)[rank], (*images)[slot]);
-            }
-            auto displaced = row_at[rank];
-            row_at[slot] = displaced;
-            slot_of[displaced] = slot;
-            row_at[rank] = order[rank];
-            slot_of[order[rank]] = rank;
         }
     }
 

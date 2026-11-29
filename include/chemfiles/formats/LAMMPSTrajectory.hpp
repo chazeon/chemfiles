@@ -45,7 +45,7 @@ class LAMMPSTrajectoryFormat final : public TextFormat {
     std::unordered_map<std::string, size_t> type_list_;
     // the IDs of the last step whose atoms were moved, and the order of its rows
     std::vector<int64_t> previous_ids_;
-    std::vector<size_t> previous_order_;
+    std::vector<uint32_t> previous_order_;
 };
 
 template <> const FormatMetadata& format_metadata<LAMMPSTrajectoryFormat>();
