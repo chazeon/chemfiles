@@ -1,10 +1,14 @@
 // Chemfiles, a modern library for chemistry file reading and writing
 // Copyright (C) Guillaume Fraux and contributors -- BSD license
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <numeric>
+#include <utility>
 
 #include <array>
 #include <string>
@@ -57,6 +61,52 @@ static optional<std::string_view> get_item(std::string_view line) {
         return nullopt;
     }
     return trim(splitted[1]);
+}
+
+// The rows of a step in the order of their atom IDs, which is the order of the atoms in the frame.
+// A dense table indexed by ID is used while the largest ID is small compared to the number of
+// atoms, and a sort otherwise. Duplicate IDs are a format error.
+static std::vector<size_t> rows_by_id(const std::vector<int64_t>& ids) {
+    const size_t natoms = ids.size();
+    std::vector<size_t> order;
+    if (natoms == 0) {
+        return order;
+    }
+    order.reserve(natoms);
+    const auto largest = *std::max_element(ids.begin(), ids.end());
+    auto duplicate = [](int64_t id) {
+        return format_error(
+            "found atoms with the same ID in LAMMPS format: {} is already present", id
+        );
+    };
+    if (largest <= static_cast<int64_t>(4 * natoms + 16)) {
+        const size_t none = std::numeric_limits<size_t>::max();
+        std::vector<size_t> row_of_id(static_cast<size_t>(largest) + 1, none);
+        for (size_t row = 0; row < natoms; ++row) {
+            auto& slot = row_of_id[static_cast<size_t>(ids[row])];
+            if (slot != none) {
+                throw duplicate(ids[row]);
+            }
+            slot = row;
+        }
+        for (const auto row : row_of_id) {
+            if (row != none) {
+                order.push_back(row);
+            }
+        }
+    } else {
+        order.resize(natoms);
+        std::iota(order.begin(), order.end(), size_t(0));
+        std::sort(order.begin(), order.end(), [&ids](size_t a, size_t b) {
+            return ids[a] < ids[b];
+        });
+        for (size_t rank = 1; rank < natoms; ++rank) {
+            if (ids[order[rank]] == ids[order[rank - 1]]) {
+                throw duplicate(ids[order[rank]]);
+            }
+        }
+    }
+    return order;
 }
 
 std::array<double, 3> LAMMPSTrajectoryFormat::read_cell(Frame& frame) {
@@ -363,13 +413,11 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
     std::vector<AtomField> fields;
     fields.reserve(atoms_item.size() - 1);
     optional<size_t> atomid_column = nullopt;
-    std::vector<bool> duplicate_check;
     optional<std::vector<std::array<int, 3>>> images = nullopt;
     for (size_t i = 1; i < atoms_item.size(); ++i) {
         auto attr = attribute_from_str(atoms_item[i]);
         if (attr == ATOMID) {
             atomid_column = i - 1;
-            duplicate_check = std::vector<bool>(natoms, false);
         }
         if (attr == VELX || attr == VELY || attr == VELZ) {
             frame.add_velocities();
@@ -385,6 +433,15 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
     auto positions = frame.positions();
     auto velocities = frame.velocities();
 
+    // The atoms of the frame are the rows of the step, in ascending order of their IDs. IDs may
+    // have gaps (atoms that are not dumped, or deleted), so the order is found from the IDs.
+    std::vector<int64_t> ids;
+    bool ascending = true;
+    optional<int64_t> previous_id;
+    if (atomid_column) {
+        ids.reserve(natoms);
+    }
+
     for (size_t i = 0; i < natoms; ++i) {
         auto line = file_.readline();
         auto splitted = split(line, ' ');
@@ -397,17 +454,16 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
 
         size_t atomid = i;
         if (atomid_column) {
-            // LAMMPS uses atom IDs that start with 1
-            atomid = parse<size_t>(splitted[*atomid_column]);
-            assert(atomid > 0);
-            --atomid; // the frame uses zero-based indices
-            assert(duplicate_check.size() == natoms);
-            if (duplicate_check[atomid]) {
-                throw format_error(
-                    "found atoms with the same ID in LAMMPS format: {} is already present",
-                    atomid + 1);
+            // LAMMPS uses atom IDs that start with 1; the atoms are ordered by ID after the loop
+            auto id = parse<int64_t>(splitted[*atomid_column]);
+            if (id < 1) {
+                throw format_error("LAMMPS atom IDs must be positive, got {}", id);
             }
-            duplicate_check[atomid] = true;
+            if (previous_id && id <= *previous_id) {
+                ascending = false;
+            }
+            previous_id = id;
+            ids.push_back(id);
         }
 
         auto& atom = frame[atomid];
@@ -528,6 +584,41 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
             default:
                 unreachable();
             }
+        }
+    }
+
+    if (atomid_column && !ascending) {
+        // the IDs are not in ascending order: move the atoms to the ranks of their IDs. The order
+        // only changes with the IDs, so it is kept for the next step with the same IDs.
+        if (ids != previous_ids_) {
+            previous_order_ = rows_by_id(ids);
+            previous_ids_ = ids;
+        }
+        const auto& order = previous_order_;
+        // slot r gets the atom of row order[r]. Atoms are moved by swaps: row_at[slot] is the row
+        // of the atom in slot, and slot_of[row] the slot of that atom
+        std::vector<size_t> row_at(natoms);
+        std::vector<size_t> slot_of(natoms);
+        std::iota(row_at.begin(), row_at.end(), size_t(0));
+        std::iota(slot_of.begin(), slot_of.end(), size_t(0));
+        for (size_t rank = 0; rank < natoms; ++rank) {
+            auto slot = slot_of[order[rank]];
+            if (slot == rank) {
+                continue;
+            }
+            std::swap(frame[rank], frame[slot]);
+            std::swap(positions[rank], positions[slot]);
+            if (velocities) {
+                std::swap((*velocities)[rank], (*velocities)[slot]);
+            }
+            if (images) {
+                std::swap((*images)[rank], (*images)[slot]);
+            }
+            auto displaced = row_at[rank];
+            row_at[slot] = displaced;
+            slot_of[displaced] = slot;
+            row_at[rank] = order[rank];
+            slot_of[order[rank]] = rank;
         }
     }
 

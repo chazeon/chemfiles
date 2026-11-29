@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 #include <utility>
 
 #include "chemfiles/File.hpp"
@@ -42,6 +43,9 @@ class LAMMPSTrajectoryFormat final : public TextFormat {
     size_t min_numeric_type_ = 0;
     size_t max_numeric_type_ = 0;
     std::unordered_map<std::string, size_t> type_list_;
+    // the IDs of the last step whose atoms were moved, and the order of its rows
+    std::vector<int64_t> previous_ids_;
+    std::vector<size_t> previous_order_;
 };
 
 template <> const FormatMetadata& format_metadata<LAMMPSTrajectoryFormat>();

@@ -309,6 +309,123 @@ TEST_CASE("Read files in LAMMPS Atom format") {
     }
 }
 
+// A snapshot of `natoms` atoms, with the rows given after the ATOMS header
+static std::string id_snapshot(size_t natoms, const std::string& columns, const std::string& rows) {
+    return "ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n" + std::to_string(natoms) +
+           "\nITEM: BOX BOUNDS pp pp pp\n0 1000\n0 1000\n0 1000\nITEM: ATOMS " + columns +
+           "\n" + rows;
+}
+
+TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
+    SECTION("A group dump: the atoms are ordered by their IDs, which start after 1") {
+        // a group of three atoms out of a larger system: their IDs are 101 to 400 in the file
+        auto content = id_snapshot(3, "id type x y z", "250 1 2 2 2\n101 1 0 0 0\n399 1 4 4 4\n");
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(frame.size() == 3);
+        CHECK(approx_eq(frame.positions()[0], Vector3D(0, 0, 0), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(2, 2, 2), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(4, 4, 4), 1e-12));
+    }
+
+    SECTION("Shuffled rows, in a different order at each step") {
+        std::string content = id_snapshot(3, "id type x y z", "3 1 3 3 3\n1 1 1 1 1\n2 1 2 2 2\n") +
+                              id_snapshot(
+                                  3, "id type x y z", "2 1 22 22 22\n3 1 33 33 33\n1 1 11 11 11\n"
+                              );
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(1, 1, 1), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(3, 3, 3), 1e-12));
+        frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(11, 11, 11), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(22, 22, 22), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(33, 33, 33), 1e-12));
+    }
+
+    SECTION("The same ID sequence in consecutive steps gives the same order") {
+        // the order of the second step is reused from the first: the positions are its own
+        std::string content = id_snapshot(3, "id type x y z", "3 1 3 3 3\n1 1 1 1 1\n2 1 2 2 2\n") +
+                              id_snapshot(
+                                  3, "id type x y z", "3 1 33 33 33\n1 1 11 11 11\n2 1 22 22 22\n"
+                              );
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(1, 1, 1), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(3, 3, 3), 1e-12));
+        frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(11, 11, 11), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(22, 22, 22), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(33, 33, 33), 1e-12));
+    }
+
+    SECTION("The set of dumped atoms changes between steps (a threshold dump)") {
+        std::string content = id_snapshot(3, "id type x y z", "1 1 1 1 1\n2 1 2 2 2\n3 1 3 3 3\n") +
+                              id_snapshot(
+                                  3, "id type x y z", "9 1 9 9 9\n2 1 22 22 22\n5 1 5 5 5\n"
+                              );
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.positions()[2], Vector3D(3, 3, 3), 1e-12));
+        frame = file.read();
+        // the atoms of the second step are 2, 5 and 9, in that order
+        CHECK(approx_eq(frame.positions()[0], Vector3D(22, 22, 22), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(5, 5, 5), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(9, 9, 9), 1e-12));
+    }
+
+    SECTION("A deleted atom leaves a gap, and a large ID takes the sorted path") {
+        auto content = id_snapshot(3, "id type x y z", "4 1 4 4 4\n1 1 1 1 1\n2 1 2 2 2\n");
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(1, 1, 1), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(4, 4, 4), 1e-12));
+
+        auto sparse = id_snapshot(3, "id type x y z", "1000000000 1 9 9 9\n5 1 5 5 5\n7 1 7 7 7\n");
+        auto sparse_file = Trajectory::memory_reader(sparse.data(), sparse.size(), "LAMMPS");
+        auto sparse_frame = sparse_file.read();
+        CHECK(approx_eq(sparse_frame.positions()[0], Vector3D(5, 5, 5), 1e-12));
+        CHECK(approx_eq(sparse_frame.positions()[1], Vector3D(7, 7, 7), 1e-12));
+        CHECK(approx_eq(sparse_frame.positions()[2], Vector3D(9, 9, 9), 1e-12));
+    }
+
+    SECTION("Velocities, image flags and custom columns follow their atoms") {
+        auto content = id_snapshot(
+            2, "id type x y z vx vy vz ix iy iz foo",
+            "7 1 7 7 7 0.7 0.7 0.7 0 0 1 70\n3 1 3 3 3 0.3 0.3 0.3 1 0 0 30\n"
+        );
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.velocities()->at(0), Vector3D(0.3, 0.3, 0.3), 1e-12));
+        CHECK(approx_eq(frame.velocities()->at(1), Vector3D(0.7, 0.7, 0.7), 1e-12));
+        CHECK(frame[0].get("foo")->as_double() == 30.0);
+        CHECK(frame[1].get("foo")->as_double() == 70.0);
+        // the image of atom 3 moves it along x, in the periodic cell of 1000
+        CHECK(approx_eq(frame.positions()[0], Vector3D(1003, 3, 3), 1e-9));
+    }
+
+    SECTION("Duplicate, zero and negative IDs are format errors") {
+        auto duplicate = id_snapshot(3, "id type x y z", "9 1 0 0 0\n2 1 0 0 0\n9 1 0 0 0\n");
+        auto duplicate_file =
+            Trajectory::memory_reader(duplicate.data(), duplicate.size(), "LAMMPS");
+        CHECK_THROWS_AS(duplicate_file.read(), FormatError);
+        CHECK_THROWS_WITH(
+            Trajectory::memory_reader(duplicate.data(), duplicate.size(), "LAMMPS").read(),
+            "found atoms with the same ID in LAMMPS format: 9 is already present"
+        );
+
+        auto zero = id_snapshot(2, "id type x y z", "0 1 0 0 0\n2 1 0 0 0\n");
+        CHECK_THROWS_AS(
+            Trajectory::memory_reader(zero.data(), zero.size(), "LAMMPS").read(), FormatError
+        );
+        auto negative = id_snapshot(2, "id type x y z", "-1 1 0 0 0\n2 1 0 0 0\n");
+        CHECK_THROWS_WITH(
+            Trajectory::memory_reader(negative.data(), negative.size(), "LAMMPS").read(),
+            "LAMMPS atom IDs must be positive, got -1"
+        );
+    }
+}
+
 TEST_CASE("Write files in LAMMPS Atom format") {
     SECTION("Single frame") {
         auto tmpfile = NamedTempPath(".lammpstrj");
