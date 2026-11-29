@@ -64,8 +64,8 @@ static optional<std::string_view> get_item(std::string_view line) {
 }
 
 // The rows of a step in the order of their atom IDs, which is the order of the atoms in the frame.
-// A dense table indexed by ID is used while the largest ID is at most 2N + 16, and a sort
-// otherwise. Duplicate IDs are a format error.
+// A dense table of 4 * (largest ID + 1) bytes indexed by ID is used while the largest ID is at
+// most 2N + 16, and a sort of the row indices otherwise. Duplicate IDs are a format error.
 // Rows are kept as 32-bit indices, so a step that is not in ascending ID order can have at most
 // 4,294,967,295 atoms; the largest 32-bit value is the "no row" marker.
 static std::vector<uint32_t> rows_by_id(const std::vector<int64_t>& ids) {
@@ -459,8 +459,9 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
 
     // The atoms of the frame are the rows of the step, in ascending order of their IDs. IDs may
     // have gaps (atoms that are not dumped, or deleted), so the order is found from the IDs.
-    // The IDs are stored once one of them differs from its row + 1: a step whose IDs are 1..N in
-    // order needs no storage, and the rank of each row is its index.
+    // The IDs are stored once one of them differs from its row + 1. Ascending IDs 1..N need no
+    // ID storage at all, and the rank of each row is its index. Ascending IDs with gaps store
+    // their IDs only until the step ends, and need no permutation.
     std::vector<int64_t> ids;
     bool implicit_ids = true;
     bool ascending = true;
@@ -637,9 +638,9 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
         }
         const auto& order = previous_order_;
 
-        // Slot r gets the atom of row order[r]. Following the cycles of this permutation, one
-        // swap per element of each cycle moves every atom to its slot; the visited bits mark
-        // the elements already placed.
+        // Slot r gets the atom of row order[r]. Following the cycles of this permutation, a cycle
+        // of k elements takes k - 1 swaps, and moves every atom of the cycle to its slot; the
+        // visited bits mark the elements already placed. The permutation copies no input text.
         std::vector<bool> visited(natoms, false);
         for (size_t start = 0; start < natoms; ++start) {
             if (visited[start]) {
