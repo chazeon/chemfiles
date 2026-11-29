@@ -343,8 +343,9 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
         CHECK(approx_eq(frame.positions()[2], Vector3D(33, 33, 33), 1e-12));
     }
 
-    SECTION("The same ID sequence in consecutive steps gives the same order") {
-        // the order of the second step is reused from the first: the positions are its own
+    SECTION("Consecutive steps with the same ID sequence each give the right atom order") {
+        // the second step has the same IDs in the same row order, and its own positions;
+        // this checks the output of both frames, not how the order was obtained
         std::string content = id_snapshot(3, "id type x y z", "3 1 3 3 3\n1 1 1 1 1\n2 1 2 2 2\n") +
                               id_snapshot(
                                   3, "id type x y z", "3 1 33 33 33\n1 1 11 11 11\n2 1 22 22 22\n"
@@ -492,50 +493,53 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
     }
 
     SECTION("Image flags unwrap wrapped and scaled coordinates, not unwrapped ones") {
-        // the second atom (ID 2) of a 1000 cubic cell is at x = 500 in the box, and
-        // has an image flag of 1 along x: its unwrapped x is 1500 for wrapped and scaled
-        // coordinates, and stays 1500 for unwrapped and scaled unwrapped coordinates
-        auto second_atom = [](const char* coords, const char* values) {
+        // the rows are IDs [7, 3] in a 1000 cubic cell. Atom 7 is at x = 500 in the box with
+        // an image flag of 1 along x, so its unwrapped x is 1500 for wrapped and scaled
+        // coordinates, and stays 1500 for unwrapped and scaled unwrapped coordinates.
+        // Atom 7 is the second atom in ID order.
+        auto atom_7 = [](const char* coords, const char* values) {
             std::string columns = std::string("id type ") + coords + " ix iy iz";
-            std::string rows = std::string("2 1 ") + values + " 1 0 0\n1 1 0 0 0 0 0 0\n";
+            std::string rows = std::string("7 1 ") + values + " 1 0 0\n3 1 0 0 0 0 0 0\n";
             auto content = id_snapshot(2, columns, rows);
             auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
             return file.read().positions()[1];
         };
-        CHECK(approx_eq(second_atom("x y z", "500 0 0"), Vector3D(1500, 0, 0), 1e-9));
-        CHECK(approx_eq(second_atom("xs ys zs", "0.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
-        CHECK(approx_eq(second_atom("xu yu zu", "1500 0 0"), Vector3D(1500, 0, 0), 1e-9));
-        CHECK(approx_eq(second_atom("xsu ysu zsu", "1.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(atom_7("x y z", "500 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(atom_7("xs ys zs", "0.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(atom_7("xu yu zu", "1500 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(atom_7("xsu ysu zsu", "1.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
     }
 
-    SECTION("Duplicate, zero and negative IDs are format errors") {
-        auto duplicate = id_snapshot(3, "id type x y z", "9 1 0 0 0\n2 1 0 0 0\n9 1 0 0 0\n");
-        auto duplicate_file =
-            Trajectory::memory_reader(duplicate.data(), duplicate.size(), "LAMMPS");
-        CHECK_THROWS_AS(duplicate_file.read(), FormatError);
-        CHECK_THROWS_WITH(
-            Trajectory::memory_reader(duplicate.data(), duplicate.size(), "LAMMPS").read(),
+    SECTION("Duplicate, zero, negative and malformed IDs are format errors") {
+        // each case checks the exception type and the message
+        // reads a snapshot and checks that it raises a FormatError with this message
+        auto check = [](const std::string& content, const std::string& message) {
+            CHECK_THROWS_AS(
+                Trajectory::memory_reader(content.data(), content.size(), "LAMMPS").read(),
+                FormatError
+            );
+            CHECK_THROWS_WITH(
+                Trajectory::memory_reader(content.data(), content.size(), "LAMMPS").read(),
+                message
+            );
+        };
+
+        // a duplicate among small IDs, which are indexed by a table
+        check(
+            id_snapshot(3, "id type x y z", "9 1 0 0 0\n2 1 0 0 0\n9 1 0 0 0\n"),
             "found atoms with the same ID in LAMMPS format: 9 is already present"
         );
-
         // a duplicate among large IDs, which are sorted rather than indexed
-        auto sparse_duplicate = id_snapshot(
-            3, "id type x y z", "1000000000 1 0 0 0\n5 1 0 0 0\n1000000000 1 0 0 0\n"
-        );
-        CHECK_THROWS_WITH(
-            Trajectory::memory_reader(
-                sparse_duplicate.data(), sparse_duplicate.size(), "LAMMPS"
-            ).read(),
+        check(
+            id_snapshot(3, "id type x y z", "1000000000 1 0 0 0\n5 1 0 0 0\n1000000000 1 0 0 0\n"),
             "found atoms with the same ID in LAMMPS format: 1000000000 is already present"
         );
-
-        auto zero = id_snapshot(2, "id type x y z", "0 1 0 0 0\n2 1 0 0 0\n");
-        CHECK_THROWS_AS(
-            Trajectory::memory_reader(zero.data(), zero.size(), "LAMMPS").read(), FormatError
+        check(
+            id_snapshot(2, "id type x y z", "0 1 0 0 0\n2 1 0 0 0\n"),
+            "LAMMPS atom IDs must be positive, got 0"
         );
-        auto negative = id_snapshot(2, "id type x y z", "-1 1 0 0 0\n2 1 0 0 0\n");
-        CHECK_THROWS_WITH(
-            Trajectory::memory_reader(negative.data(), negative.size(), "LAMMPS").read(),
+        check(
+            id_snapshot(2, "id type x y z", "-1 1 0 0 0\n2 1 0 0 0\n"),
             "LAMMPS atom IDs must be positive, got -1"
         );
 
@@ -543,13 +547,10 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
         // 64 bits name the token; a bare sign must not read as zero
         for (const auto* token :
              {"1.5", "abc", "+", "-", "9223372036854775808", "-9223372036854775809"}) {
-            auto malformed = id_snapshot(
-                2, "id type x y z", std::string(token) + " 1 0 0 0\n2 1 0 0 0\n"
-            );
-            CHECK_THROWS_WITH(
-                Trajectory::memory_reader(malformed.data(), malformed.size(), "LAMMPS").read(),
-                "expected a signed 64-bit integer as LAMMPS atom ID, got '" +
-                    std::string(token) + "'"
+            check(
+                id_snapshot(2, "id type x y z", std::string(token) + " 1 0 0 0\n2 1 0 0 0\n"),
+                "expected a signed 64-bit integer as LAMMPS atom ID, got '" + std::string(token) +
+                    "'"
             );
         }
     }
