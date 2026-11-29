@@ -9,8 +9,9 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 - LAMMPS trajectory files: atoms are stored in the order of their IDs, whatever
   the order of the lines, and IDs may have gaps (e.g. after deleting atoms). IDs
-  that are not positive, or that appear twice, are now reported as errors
-  instead of writing outside the frame.
+  that are out of range (not positive, or not representable as a 64-bit integer)
+  are now reported as errors with the offending value, instead of writing outside
+  the frame. Duplicate IDs were already reported as errors.
 
 ## 0.11.0 (6 Oct 2025)
 
