@@ -8,10 +8,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### Changes in supported formats
 
 - LAMMPS trajectory files: atoms with IDs that are not 1..N are supported, as
-  written by group, region or threshold dumps and after atoms are deleted. The
-  atoms of a step are ordered by ascending ID, whatever the order of the lines.
-  Previously an ID above the number of atoms of the step raised an out-of-bounds
-  error.
+  written by group, region or threshold dumps and after atoms are deleted. With an
+  ID column, an atom's index is its zero-based rank among the IDs of the frame, so
+  it can refer to a different atom when the set of dumped atoms changes between
+  frames; without an ID column, the file order is used. Previously an ID above the
+  number of atoms of a step was not supported: it led to an unchecked bit-vector
+  access and then to an out-of-bounds error. LAMMPS does not sort the dumped atoms
+  by ID unless `dump_modify sort id` is used.
 
 ## 0.11.0 (6 Oct 2025)
 
