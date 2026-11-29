@@ -440,6 +440,74 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
         CHECK(approx_eq(largest_frame.positions()[2], Vector3D(9, 9, 9), 1e-12));
     }
 
+    SECTION("read_at in both directions over gapped IDs and an empty step") {
+        // read_at is checked in both directions; the sequential read below starts
+        // from a new trajectory. A read() right after read_at is not checked here:
+        // Trajectory and the text format keep separate cursors, which another branch fixes.
+        auto content = id_snapshot(3, "id type x y z", "9 1 9 9 9\n2 1 2 2 2\n5 1 5 5 5\n") +
+                       id_snapshot(0, "id type x y z", "") +
+                       id_snapshot(2, "id type x y z", "7 1 70 70 70\n1 1 10 10 10\n");
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read_at(2);
+        CHECK(frame.size() == 2);
+        CHECK(approx_eq(frame.positions()[0], Vector3D(10, 10, 10), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(70, 70, 70), 1e-12));
+        frame = file.read_at(0);
+        CHECK(frame.size() == 3);
+        CHECK(approx_eq(frame.positions()[0], Vector3D(2, 2, 2), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(5, 5, 5), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(9, 9, 9), 1e-12));
+        frame = file.read_at(1);
+        CHECK(frame.size() == 0);
+
+        auto sequential = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        CHECK(sequential.read().size() == 3);
+        CHECK(sequential.read().size() == 0);
+        frame = sequential.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(10, 10, 10), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(70, 70, 70), 1e-12));
+    }
+
+    SECTION("Without an ID column the file order is kept") {
+        auto content = id_snapshot(3, "type x y z", "1 3 3 3\n1 1 1 1\n1 2 2 2\n");
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(approx_eq(frame.positions()[0], Vector3D(3, 3, 3), 1e-12));
+        CHECK(approx_eq(frame.positions()[1], Vector3D(1, 1, 1), 1e-12));
+        CHECK(approx_eq(frame.positions()[2], Vector3D(2, 2, 2), 1e-12));
+    }
+
+    SECTION("Shuffled IDs keep distinct per-atom properties with their atoms") {
+        auto content = id_snapshot(
+            2, "id type x y z fx fy fz", "7 1 7 7 7 71 72 73\n3 1 3 3 3 31 32 33\n"
+        );
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        CHECK(frame[0].get("fx")->as_double() == 31.0);
+        CHECK(frame[0].get("fy")->as_double() == 32.0);
+        CHECK(frame[0].get("fz")->as_double() == 33.0);
+        CHECK(frame[1].get("fx")->as_double() == 71.0);
+        CHECK(frame[1].get("fy")->as_double() == 72.0);
+        CHECK(frame[1].get("fz")->as_double() == 73.0);
+    }
+
+    SECTION("Image flags unwrap wrapped and scaled coordinates, not unwrapped ones") {
+        // the second atom (ID 2) of a 1000 cubic cell is at x = 500 in the box, and
+        // has an image flag of 1 along x: its unwrapped x is 1500 for wrapped and scaled
+        // coordinates, and stays 1500 for unwrapped and scaled unwrapped coordinates
+        auto second_atom = [](const char* coords, const char* values) {
+            std::string columns = std::string("id type ") + coords + " ix iy iz";
+            std::string rows = std::string("2 1 ") + values + " 1 0 0\n1 1 0 0 0 0 0 0\n";
+            auto content = id_snapshot(2, columns, rows);
+            auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+            return file.read().positions()[1];
+        };
+        CHECK(approx_eq(second_atom("x y z", "500 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(second_atom("xs ys zs", "0.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(second_atom("xu yu zu", "1500 0 0"), Vector3D(1500, 0, 0), 1e-9));
+        CHECK(approx_eq(second_atom("xsu ysu zsu", "1.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
+    }
+
     SECTION("Duplicate, zero and negative IDs are format errors") {
         auto duplicate = id_snapshot(3, "id type x y z", "9 1 0 0 0\n2 1 0 0 0\n9 1 0 0 0\n");
         auto duplicate_file =
