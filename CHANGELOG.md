@@ -5,6 +5,14 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Next Release (current master)
 
+### Changes in supported formats
+
+- LAMMPS trajectory files: atoms with IDs that are not 1..N are supported, as
+  written by group, region or threshold dumps and after atoms are deleted. The
+  atoms of a step are ordered by ascending ID, whatever the order of the lines.
+  Previously an ID above the number of atoms of the step raised an out-of-bounds
+  error.
+
 ## 0.11.0 (6 Oct 2025)
 
 ### Deprecation and removals
