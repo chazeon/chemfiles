@@ -494,8 +494,9 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
 
     SECTION("Image flags unwrap wrapped and scaled coordinates, not unwrapped ones") {
         // the rows are IDs [7, 3] in a 1000 cubic cell. Atom 7 is at x = 500 in the box with
-        // an image flag of 1 along x, so its unwrapped x is 1500 for wrapped and scaled
-        // coordinates, and stays 1500 for unwrapped and scaled unwrapped coordinates.
+        // an image flag of 1 along x. The reader converts scaled coordinates to Cartesian
+        // and applies image offsets only to wrapped coordinates: x = 500 and xs = 0.5 both
+        // give 1500, while xu = 1500 and xsu = 1.5 (already unwrapped) stay 1500.
         // Atom 7 is the second atom in ID order.
         auto atom_7 = [](const char* coords, const char* values) {
             std::string columns = std::string("id type ") + coords + " ix iy iz";
@@ -508,6 +509,24 @@ TEST_CASE("Read LAMMPS atoms whose IDs are not 1..N") {
         CHECK(approx_eq(atom_7("xs ys zs", "0.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
         CHECK(approx_eq(atom_7("xu yu zu", "1500 0 0"), Vector3D(1500, 0, 0), 1e-9));
         CHECK(approx_eq(atom_7("xsu ysu zsu", "1.5 0 0"), Vector3D(1500, 0, 0), 1e-9));
+    }
+
+    SECTION("IDs with a tab, a sign, leading zeros or the largest 64-bit value are read") {
+        // a tab before the ID stays in the field, since rows are split on spaces only
+        auto tab = id_snapshot(2, "id type x y z", "\t+0002 1 2 2 2\n1 1 1 1 1\n");
+        auto tab_file = Trajectory::memory_reader(tab.data(), tab.size(), "LAMMPS");
+        auto tab_frame = tab_file.read();
+        CHECK(approx_eq(tab_frame.positions()[0], Vector3D(1, 1, 1), 1e-12));
+        CHECK(approx_eq(tab_frame.positions()[1], Vector3D(2, 2, 2), 1e-12));
+
+        // a sign, leading zeros and the upper limit of a 64-bit ID together, shuffled
+        auto largest = id_snapshot(
+            2, "id type x y z", "+0009223372036854775807 1 9 9 9\n5 1 5 5 5\n"
+        );
+        auto largest_file = Trajectory::memory_reader(largest.data(), largest.size(), "LAMMPS");
+        auto largest_frame = largest_file.read();
+        CHECK(approx_eq(largest_frame.positions()[0], Vector3D(5, 5, 5), 1e-12));
+        CHECK(approx_eq(largest_frame.positions()[1], Vector3D(9, 9, 9), 1e-12));
     }
 
     SECTION("Duplicate, zero, negative and malformed IDs are format errors") {

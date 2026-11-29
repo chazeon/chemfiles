@@ -120,9 +120,11 @@ static int64_t parse_atom_id(std::string_view token) {
     auto malformed = [token]() {
         return format_error("expected a signed 64-bit integer as LAMMPS atom ID, got '{}'", token);
     };
-    const auto digits = (!token.empty() && (token[0] == '+' || token[0] == '-'))
-                            ? token.substr(1)
-                            : token;
+    // parse<int64_t> skips whitespace around the number, so the digit check does too
+    const auto trimmed = trim(token);
+    const auto digits = (!trimmed.empty() && (trimmed[0] == '+' || trimmed[0] == '-'))
+                            ? trimmed.substr(1)
+                            : trimmed;
     if (digits.empty() || !is_ascii_digit(digits[0])) {
         throw malformed();
     }
