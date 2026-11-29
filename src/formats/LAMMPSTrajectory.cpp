@@ -66,11 +66,12 @@ static optional<std::string_view> get_item(std::string_view line) {
 // The rows of a step in the order of their atom IDs, which is the order of the atoms in the frame.
 // A dense table indexed by ID is used while the largest ID is at most 2N + 16, and a sort
 // otherwise. Duplicate IDs are a format error.
+// Rows are kept as 32-bit indices, so a step that is not in ascending ID order can have at most
+// 4,294,967,295 atoms; the largest 32-bit value is the "no row" marker.
 static std::vector<uint32_t> rows_by_id(const std::vector<int64_t>& ids) {
     const size_t natoms = ids.size();
-    // rows are kept as 32-bit indices, and the largest value is the "no row" marker
     const auto none = std::numeric_limits<uint32_t>::max();
-    if (natoms >= none) {
+    if (natoms > none) {
         throw format_error("too many atoms in a LAMMPS step to order them by ID: {}", natoms);
     }
     std::vector<uint32_t> order;
