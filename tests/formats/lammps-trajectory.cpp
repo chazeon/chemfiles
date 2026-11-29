@@ -229,6 +229,56 @@ TEST_CASE("Read files in LAMMPS Atom format") {
         CHECK(!frame.get("is_unwrapped").value().as_bool());
     }
 
+    SECTION("Atom IDs with gaps") {
+        // IDs need not be 1..N: atoms deleted from a LAMMPS run leave gaps, and
+        // the atoms are stored in ID order whatever the order of the lines
+        std::string content(R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+3
+ITEM: BOX BOUNDS pp pp pp
+0.0 20.0
+0.0 20.0
+0.0 20.0
+ITEM: ATOMS id type x y z
+9 3 30 30 30
+2 1 10 10 10
+7 2 20 20 20
+ITEM: TIMESTEP
+1
+ITEM: NUMBER OF ATOMS
+3
+ITEM: BOX BOUNDS pp pp pp
+0.0 20.0
+0.0 20.0
+0.0 20.0
+ITEM: ATOMS id type x y z
+7 2 21 21 21
+2 1 11 11 11
+9 3 31 31 31
+)");
+
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        CHECK(file.size() == 2);
+
+        auto frame = file.read();
+        CHECK(frame.size() == 3);
+        auto positions = frame.positions();
+        CHECK(approx_eq(positions[0], Vector3D(10.0, 10.0, 10.0), 1e-6));
+        CHECK(approx_eq(positions[1], Vector3D(20.0, 20.0, 20.0), 1e-6));
+        CHECK(approx_eq(positions[2], Vector3D(30.0, 30.0, 30.0), 1e-6));
+        CHECK(frame[0].type() == "1");
+        CHECK(frame[2].type() == "3");
+
+        frame = file.read();
+        CHECK(frame.size() == 3);
+        positions = frame.positions();
+        CHECK(approx_eq(positions[0], Vector3D(11.0, 11.0, 11.0), 1e-6));
+        CHECK(approx_eq(positions[1], Vector3D(21.0, 21.0, 21.0), 1e-6));
+        CHECK(approx_eq(positions[2], Vector3D(31.0, 31.0, 31.0), 1e-6));
+        CHECK(frame[1].type() == "2");
+    }
+
     SECTION("Errors") {
         // ITEM: TIMESTEP issues
         auto file = Trajectory("data/lammps/bad/timestep-no-item.lammpstrj");
@@ -301,6 +351,37 @@ TEST_CASE("Read files in LAMMPS Atom format") {
             file.read(),
             "found atoms with the same ID in LAMMPS format: 2 is already present"
         );
+
+        std::string gapped_duplicate(R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+3
+ITEM: BOX BOUNDS pp pp pp
+0.0 20.0
+0.0 20.0
+0.0 20.0
+ITEM: ATOMS id type x y z
+9 1 1 1 1
+2 1 2 2 2
+9 1 3 3 3
+)");
+        auto gapped = Trajectory::memory_reader(gapped_duplicate.data(), gapped_duplicate.size(), "LAMMPS");
+        CHECK_THROWS_WITH(gapped.read(), "found atoms with the same ID in LAMMPS format: 9 is already present");
+
+        std::string zero_id(R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+2
+ITEM: BOX BOUNDS pp pp pp
+0.0 20.0
+0.0 20.0
+0.0 20.0
+ITEM: ATOMS id type x y z
+0 1 1 1 1
+2 1 2 2 2
+)");
+        auto zero = Trajectory::memory_reader(zero_id.data(), zero_id.size(), "LAMMPS");
+        CHECK_THROWS_WITH(zero.read(), "LAMMPS atom IDs must be positive, got 0");
 
         CHECK_THROWS_WITH(
             Trajectory("data/lammps/bad/items-after-atoms.lammpstrj"),

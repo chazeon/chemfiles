@@ -5,6 +5,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Next Release (current master)
 
+### Changes in supported formats
+
+- LAMMPS trajectory files: atoms are stored in the order of their IDs, whatever
+  the order of the lines, and IDs may have gaps (e.g. after deleting atoms). IDs
+  that are not positive, or that appear twice, are now reported as errors
+  instead of writing outside the frame.
+
 ## 0.11.0 (6 Oct 2025)
 
 ### Deprecation and removals

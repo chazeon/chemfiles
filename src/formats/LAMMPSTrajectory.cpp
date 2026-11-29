@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 
 #include <array>
 #include <string>
@@ -363,13 +364,11 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
     std::vector<AtomField> fields;
     fields.reserve(atoms_item.size() - 1);
     optional<size_t> atomid_column = nullopt;
-    std::vector<bool> duplicate_check;
     optional<std::vector<std::array<int, 3>>> images = nullopt;
     for (size_t i = 1; i < atoms_item.size(); ++i) {
         auto attr = attribute_from_str(atoms_item[i]);
         if (attr == ATOMID) {
             atomid_column = i - 1;
-            duplicate_check = std::vector<bool>(natoms, false);
         }
         if (attr == VELX || attr == VELY || attr == VELZ) {
             frame.add_velocities();
@@ -385,31 +384,47 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
     auto positions = frame.positions();
     auto velocities = frame.velocities();
 
+    // Atoms are stored in ID order. Dumps do not list them in that order (LAMMPS does
+    // not sort them by default), and IDs can have gaps after atoms were deleted, so an
+    // atom is stored at its rank among the IDs of the frame.
+    std::vector<std::string> lines;
+    lines.reserve(natoms);
     for (size_t i = 0; i < natoms; ++i) {
-        auto line = file_.readline();
-        auto splitted = split(line, ' ');
+        lines.emplace_back(file_.readline());
+        auto splitted = split(lines.back(), ' ');
         if (splitted.size() != fields.size()) {
             throw format_error(
                 "LAMMPS atom line has wrong number of fields: expected {} got {}",
                 fields.size(), splitted.size()
             );
         }
+    }
 
-        size_t atomid = i;
-        if (atomid_column) {
+    std::vector<size_t> rows(natoms);
+    std::iota(rows.begin(), rows.end(), size_t(0));
+    if (atomid_column) {
+        std::vector<int64_t> ids(natoms);
+        for (size_t i = 0; i < natoms; ++i) {
+            ids[i] = parse<int64_t>(split(lines[i], ' ')[*atomid_column]);
             // LAMMPS uses atom IDs that start with 1
-            atomid = parse<size_t>(splitted[*atomid_column]);
-            assert(atomid > 0);
-            --atomid; // the frame uses zero-based indices
-            assert(duplicate_check.size() == natoms);
-            if (duplicate_check[atomid]) {
+            if (ids[i] < 1) {
+                throw format_error("LAMMPS atom IDs must be positive, got {}", ids[i]);
+            }
+        }
+        std::sort(rows.begin(), rows.end(), [&ids](size_t a, size_t b) {
+            return ids[a] < ids[b];
+        });
+        for (size_t i = 1; i < natoms; ++i) {
+            if (ids[rows[i]] == ids[rows[i - 1]]) {
                 throw format_error(
                     "found atoms with the same ID in LAMMPS format: {} is already present",
-                    atomid + 1);
+                    ids[rows[i]]);
             }
-            duplicate_check[atomid] = true;
         }
+    }
 
+    for (size_t atomid = 0; atomid < natoms; ++atomid) {
+        auto splitted = split(lines[rows[atomid]], ' ');
         auto& atom = frame[atomid];
         for (size_t j = 0; j < fields.size(); ++j) {
             switch (fields[j].kind) {
