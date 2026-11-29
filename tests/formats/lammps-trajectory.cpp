@@ -229,6 +229,47 @@ TEST_CASE("Read files in LAMMPS Atom format") {
         CHECK(!frame.get("is_unwrapped").value().as_bool());
     }
 
+    SECTION("Shuffled ids 1..N are placed by id") {
+        std::string content = R"(ITEM: TIMESTEP
+0
+ITEM: NUMBER OF ATOMS
+3
+ITEM: BOX BOUNDS pp pp pp
+0 10
+0 10
+0 10
+ITEM: ATOMS id type x y z
+3 1 3 3 3
+1 1 1 1 1
+2 1 2 2 2
+)";
+        auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+        auto frame = file.read();
+        auto positions = frame.positions();
+        CHECK(approx_eq(positions[0], Vector3D(1, 1, 1), 1e-12));
+        CHECK(approx_eq(positions[1], Vector3D(2, 2, 2), 1e-12));
+        CHECK(approx_eq(positions[2], Vector3D(3, 3, 3), 1e-12));
+    }
+
+    SECTION("Ids outside 1..N are rejected") {
+        // three atoms, whose ids must be 1..3
+        auto reject = [](const std::string& rows, const char* message) {
+            std::string content = "ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n3\n"
+                                  "ITEM: BOX BOUNDS pp pp pp\n0 10\n0 10\n0 10\n"
+                                  "ITEM: ATOMS id type x y z\n" + rows;
+            auto file = Trajectory::memory_reader(content.data(), content.size(), "LAMMPS");
+            CHECK_THROWS_WITH(file.read(), message);
+        };
+        reject("0 1 0 0 0\n2 1 0 0 0\n3 1 0 0 0\n",
+               "LAMMPS atom id 0 is outside 1..3; non-contiguous ids are not supported");
+        reject("1 1 0 0 0\n-1 1 0 0 0\n3 1 0 0 0\n",
+               "LAMMPS atom id -1 is outside 1..3; non-contiguous ids are not supported");
+        reject("1 1 0 0 0\n2 1 0 0 0\n7 1 0 0 0\n",
+               "LAMMPS atom id 7 is outside 1..3; non-contiguous ids are not supported");
+        reject("1 1 0 0 0\n1 1 0 0 0\n3 1 0 0 0\n",
+               "found atoms with the same ID in LAMMPS format: 1 is already present");
+    }
+
     SECTION("Errors") {
         // ITEM: TIMESTEP issues
         auto file = Trajectory("data/lammps/bad/timestep-no-item.lammpstrj");

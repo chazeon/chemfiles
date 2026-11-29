@@ -397,10 +397,15 @@ void LAMMPSTrajectoryFormat::read_next(Frame& frame) {
 
         size_t atomid = i;
         if (atomid_column) {
-            // LAMMPS uses atom IDs that start with 1
-            atomid = parse<size_t>(splitted[*atomid_column]);
-            assert(atomid > 0);
-            --atomid; // the frame uses zero-based indices
+            // LAMMPS uses atom IDs that start with 1, and the atom with ID n is the n-th atom of
+            // the frame: IDs must be 1..natoms, so that the index below is in the frame
+            auto id = parse<int64_t>(splitted[*atomid_column]);
+            if (id < 1 || id > static_cast<int64_t>(natoms)) {
+                throw format_error(
+                    "LAMMPS atom id {} is outside 1..{}; non-contiguous ids are not supported",
+                    id, natoms);
+            }
+            atomid = static_cast<size_t>(id - 1); // the frame uses zero-based indices
             assert(duplicate_check.size() == natoms);
             if (duplicate_check[atomid]) {
                 throw format_error(

@@ -5,6 +5,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Next Release (current master)
 
+### Changes in supported formats
+
+- LAMMPS trajectory files: an atom ID outside 1..N, where N is the number of atoms
+  of the step, is reported as a format error that names the ID and N. Such IDs
+  used to reach an unchecked index; IDs with gaps are not supported.
+
 ## 0.11.0 (6 Oct 2025)
 
 ### Deprecation and removals
