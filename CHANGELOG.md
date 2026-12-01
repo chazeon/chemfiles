@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Next Release (current master)
 
+### Changes in supported formats
+
+- Fix reading the same frame twice from a TPR file
+
 ## 0.11.0 (6 Oct 2025)
 
 ### Deprecation and removals
