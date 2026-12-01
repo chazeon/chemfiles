@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Next Release (current master)
 
+### New features
+
+- Read TPR, XTC, TRR and DCD files from memory with `Trajectory::memory_reader`
+
 ## 0.11.0 (6 Oct 2025)
 
 ### Deprecation and removals
