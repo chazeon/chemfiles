@@ -5,6 +5,23 @@
 [![Code Coverage](http://codecov.io/github/chemfiles/chemfiles/coverage.svg?branch=master)](http://codecov.io/github/chemfiles/chemfiles?branch=master)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.1202207.svg)](https://doi.org/10.5281/zenodo.1202207)
 
+> [!NOTE]
+> This is the `integration` branch of a fork of
+> [chemfiles/chemfiles](https://github.com/chemfiles/chemfiles). It is upstream
+> `master` (c4faf056) plus two changes that are proposed upstream but not merged yet:
+>
+> - [#559](https://github.com/chemfiles/chemfiles/pull/559): fix reading the same
+>   frame twice from a TPR file
+>   ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice));
+> - [#560](https://github.com/chemfiles/chemfiles/pull/560): read TPR, XTC, TRR and
+>   DCD files from memory
+>   ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io));
+>
+> and one commit that combines them (the TPR memory reader also records where the
+> file body starts). [chazeon/chemfiles.js](https://github.com/chazeon/chemfiles.js)
+> builds its WASM library from this branch. It is not meant to go upstream, and it
+> will be rebuilt as the pull requests change.
+
 
 
 Chemfiles is a high-quality library for reading and writing trajectory files
