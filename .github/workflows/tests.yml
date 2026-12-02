@@ -2,7 +2,8 @@ name: Tests
 
 on:
   push:
-    branches: [master]
+    # `integration` is the fork's branch combining unmerged pull requests
+    branches: [master, integration]
   pull_request:
     # Check all PR
 
