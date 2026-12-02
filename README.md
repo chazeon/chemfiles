@@ -1,8 +1,8 @@
 ## Chemfiles: a library for reading and writing chemistry files
 
 [![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](http://chemfiles.org/chemfiles/)
-[![Tests status](https://img.shields.io/github/checks-status/chemfiles/chemfiles/master)](https://github.com/chemfiles/chemfiles/actions?query=branch%3Amaster)
-[![Code Coverage](http://codecov.io/github/chemfiles/chemfiles/coverage.svg?branch=master)](http://codecov.io/github/chemfiles/chemfiles?branch=master)
+[![Tests status](https://github.com/chazeon/chemfiles/actions/workflows/tests.yml/badge.svg?branch=integration)](https://github.com/chazeon/chemfiles/actions/workflows/tests.yml?query=branch%3Aintegration)
+[![Code Coverage](https://codecov.io/gh/chazeon/chemfiles/branch/integration/graph/badge.svg)](https://app.codecov.io/gh/chazeon/chemfiles/tree/integration)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.1202207.svg)](https://doi.org/10.5281/zenodo.1202207)
 
 > [!NOTE]
