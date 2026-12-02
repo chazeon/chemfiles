@@ -216,5 +216,7 @@ jobs:
         uses: codecov/codecov-action@v5
         if: matrix.collect-coverage
         with:
-          fail_ci_if_error: true
+          # the fork has no codecov token, which codecov requires for the
+          # default branch: do not fail the tests when the upload fails
+          fail_ci_if_error: false
           verbose: true
