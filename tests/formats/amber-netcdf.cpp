@@ -197,10 +197,54 @@ TEST_CASE("Read truncated Amber NetCDF files from memory") {
     };
 
     auto file = Trajectory(filename);
+    REQUIRE(file.size() > 0);
     CHECK_THROWS_AS(read_all(file), FileError);
 
     auto memory = Trajectory::memory_reader(data, size, "Amber NetCDF");
+    REQUIRE(memory.size() > 0);
     CHECK_THROWS_AS(read_all(memory), FileError);
+}
+
+TEST_CASE("Invalid Amber NetCDF conventions from memory") {
+    auto water = read_binary_file("data/netcdf/water.nc");
+    const auto* water_data = reinterpret_cast<const char*>(water.data());
+    auto restart = read_binary_file("data/netcdf/water.ncrst");
+    const auto* restart_data = reinterpret_cast<const char*>(restart.data());
+
+    // an AMBER file is not an AMBERRESTART file, and vice versa
+    auto filename = NamedTempPath(".nc");
+    {
+        std::ofstream file(filename, std::ios::binary);
+        file.write(water_data, static_cast<std::streamsize>(water.size()));
+    }
+    CHECK_THROWS_AS(Trajectory(filename, 'r', "Amber Restart"), FormatError);
+    CHECK_THROWS_WITH(
+        Trajectory::memory_reader(water_data, water.size(), "Amber Restart"),
+        "invalid Amber NetCDF file at '<in memory>': expected 'AMBERRESTART' convention"
+    );
+
+    auto restart_filename = NamedTempPath(".ncrst");
+    {
+        std::ofstream file(restart_filename, std::ios::binary);
+        file.write(restart_data, static_cast<std::streamsize>(restart.size()));
+    }
+    CHECK_THROWS_AS(Trajectory(restart_filename, 'r', "Amber NetCDF"), FormatError);
+    CHECK_THROWS_WITH(
+        Trajectory::memory_reader(restart_data, restart.size(), "Amber NetCDF"),
+        "invalid Amber NetCDF file at '<in memory>': expected 'AMBER' convention"
+    );
+}
+
+TEST_CASE("Amber NetCDF memory writer and compression errors") {
+    CHECK_THROWS_WITH(
+        Trajectory::memory_writer("Amber NetCDF"),
+        "the Amber NetCDF format cannot write to memory"
+    );
+    CHECK_THROWS_AS(Trajectory::memory_writer("Amber NetCDF"), FormatError);
+
+    auto content = read_binary_file("data/netcdf/water.nc");
+    const auto* data = reinterpret_cast<const char*>(content.data());
+    CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), "Amber NetCDF / GZ"), FormatError);
 }
 
 TEST_CASE("Read compressed Amber NetCDF files from memory") {

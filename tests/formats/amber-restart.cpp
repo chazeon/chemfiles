@@ -136,3 +136,15 @@ TEST_CASE("Read Amber Restart files from memory") {
     check_memory_read("data/netcdf/no-cell.ncrst", "Amber Restart");
     check_memory_read("data/netcdf/scaled_traj.ncrst", "Amber Restart");
 }
+
+TEST_CASE("Amber Restart memory writer and compression errors") {
+    CHECK_THROWS_WITH(
+        Trajectory::memory_writer("Amber Restart"),
+        "the Amber Restart format cannot write to memory"
+    );
+    CHECK_THROWS_AS(Trajectory::memory_writer("Amber Restart"), FormatError);
+
+    auto content = read_binary_file("data/netcdf/water.ncrst");
+    const auto* data = reinterpret_cast<const char*>(content.data());
+    CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), "Amber Restart / GZ"), FormatError);
+}

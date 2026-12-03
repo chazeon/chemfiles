@@ -166,6 +166,28 @@ TEST_CASE("Read invalid NetCDF data from memory") {
     CHECK_THROWS_AS(netcdf3::Netcdf3File(tmpfile.path(), File::READ), FileError);
 }
 
+TEST_CASE("Read truncated NetCDF 3 headers") {
+    auto content = read_binary_file("data/netcdf/water.nc");
+    const auto* data = reinterpret_cast<const char*>(content.data());
+
+    // the header of water.nc ends at byte 1032, where the data of the first
+    // variable starts
+    const size_t header_size = 1032;
+    const std::vector<size_t> sizes = {2, 3, 10, 50, header_size - 1};
+
+    for (auto size: sizes) {
+        auto tmpfile = NamedTempPath(".nc");
+        {
+            std::ofstream output(tmpfile.path(), std::ios::binary);
+            output.write(data, static_cast<std::streamsize>(size));
+        }
+        CHECK_THROWS_AS(netcdf3::Netcdf3File(tmpfile.path(), File::READ), FileError);
+
+        auto memory = std::make_shared<MemoryBuffer>(data, size);
+        CHECK_THROWS_AS(netcdf3::Netcdf3File(memory, File::READ), FileError);
+    }
+}
+
 TEST_CASE("Write NetCDF files to memory is not supported") {
     auto content = read_binary_file("data/netcdf/water.nc");
     auto memory = std::make_shared<MemoryBuffer>(reinterpret_cast<const char*>(content.data()), content.size());
