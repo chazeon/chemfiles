@@ -134,11 +134,14 @@ void MemoryBuffer::reserve_extra(size_t extra) {
         throw file_error("can not reserve additional memory for a read-only MemoryBuffer");
     }
 
-    ptr_ = static_cast<char*>(std::realloc(ptr_, capacity_ + extra));
-    if (ptr_ == nullptr) {
-        std::free(ptr_);
+    // keep the old allocation if realloc fails, it is still owned by this
+    // buffer and will be freed with it
+    auto* new_ptr = static_cast<char*>(std::realloc(ptr_, capacity_ + extra));
+    if (new_ptr == nullptr) {
         throw file_error("failed to allocate memory for MemoryBuffer");
     }
+    ptr_ = new_ptr;
+
     // set newly allocated memory to 0
     std::memset(ptr_ + capacity_, 0, extra);
     capacity_ += extra;
