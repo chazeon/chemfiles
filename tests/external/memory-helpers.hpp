@@ -88,18 +88,31 @@ inline void check_memory_read(const std::string& path, const std::string& format
     CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), format + " / GZ"), FormatError);
 }
 
-/// Write the first frames of the file at `path` to a file with the given
-/// `extension` and to memory with `format`, and check that the file and the
-/// memory buffer contain the same bytes. The memory buffer is then read back.
-inline void check_memory_write(const std::string& path, const std::string& format, const std::string& extension) {
+inline size_t check_memory_write_frames(const std::vector<chemfiles::Frame>& frames, const std::string& format, const std::string& extension);
+
+/// Write the first `max_frames` frames of the file at `path` to a file with the
+/// given `extension` and to memory with `format`, and check that the file and
+/// the memory buffer contain the same bytes. The memory buffer is then read
+/// back. Returns the number of bytes written.
+inline size_t check_memory_write(const std::string& path, const std::string& format, const std::string& extension, size_t max_frames = 5) {
     using namespace chemfiles;
 
     auto input = Trajectory(path);
     REQUIRE(input.size() > 0);
     std::vector<Frame> frames;
-    for (size_t i = 0; i < input.size() && i < 5; ++i) {
+    for (size_t i = 0; i < input.size() && i < max_frames; ++i) {
         frames.push_back(input.read_at(i));
     }
+
+    return check_memory_write_frames(frames, format, extension);
+}
+
+/// Write `frames` to a file with the given `extension` and to memory with
+/// `format`, and check that the file and the memory buffer contain the same
+/// bytes. The memory buffer is then read back. Returns the number of bytes
+/// written.
+inline size_t check_memory_write_frames(const std::vector<chemfiles::Frame>& frames, const std::string& format, const std::string& extension) {
+    using namespace chemfiles;
 
     auto tmpfile = NamedTempPath(extension);
     auto file = Trajectory(tmpfile.path(), 'w');
@@ -127,6 +140,8 @@ inline void check_memory_write(const std::string& path, const std::string& forma
 
     // compression is not supported in memory
     CHECK_THROWS_AS(Trajectory::memory_writer(format + " / GZ"), FormatError);
+
+    return content.size();
 }
 
 #endif

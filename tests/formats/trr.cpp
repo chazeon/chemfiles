@@ -472,7 +472,9 @@ TEST_CASE("Read TRR files from memory") {
 }
 
 TEST_CASE("Write TRR files to memory") {
-    check_memory_write("data/trr/ubiquitin.trr", "TRR", ".trr");
+    // the output is larger than the initial memory_writer buffer, so the
+    // buffer is reallocated while writing
+    CHECK(check_memory_write("data/trr/ubiquitin.trr", "TRR", ".trr") > 8192);
     check_memory_write("data/trr/ubiquitin_d.trr", "TRR", ".trr");
     check_memory_write("data/trr/cell_shapes.trr", "TRR", ".trr");
 }

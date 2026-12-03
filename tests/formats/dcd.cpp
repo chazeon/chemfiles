@@ -570,6 +570,36 @@ TEST_CASE("Write DCD files to memory") {
     check_memory_write("data/dcd/mrmd_h2so4-64bit-be.dcd", "DCD", ".dcd");
 }
 
+TEST_CASE("Write DCD files with special frames to memory") {
+    SECTION("infinite unit cell") {
+        std::vector<Frame> frames;
+        for (size_t i = 0; i < 3; ++i) {
+            auto frame = Frame();
+            frame.add_atom(Atom("N"), {1, 2, 3});
+            frame.add_atom(Atom("B"), {0, 0, static_cast<double>(i)});
+            frames.push_back(std::move(frame));
+        }
+        CHECK(frames[0].cell().shape() == UnitCell::INFINITE);
+        check_memory_write_frames(frames, "DCD", ".dcd");
+    }
+
+    SECTION("title") {
+        std::vector<Frame> frames;
+        for (size_t i = 0; i < 3; ++i) {
+            auto frame = Frame(UnitCell({10, 12, 11}, {90, 90, 90}));
+            frame.add_atom(Atom("N"), {1, 2, 3});
+            frame.add_atom(Atom("B"), {0, 0, static_cast<double>(i)});
+            frame.set("title", std::string("water box"));
+            frames.push_back(std::move(frame));
+        }
+        check_memory_write_frames(frames, "DCD", ".dcd");
+    }
+
+    SECTION("single frame") {
+        check_memory_write("data/dcd/water.dcd", "DCD", ".dcd", 1);
+    }
+}
+
 TEST_CASE("Write DCD timesteps to memory") {
     auto cell = UnitCell({10, 12, 11}, {90, 90, 90});
     auto make_frame = [&](double time, double step) {
