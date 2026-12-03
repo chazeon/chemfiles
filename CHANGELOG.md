@@ -8,6 +8,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 ### New features
 
 - Read TPR, XTC, TRR and DCD files from memory with `Trajectory::memory_reader` (#560)
+- Read Amber NetCDF and Amber Restart files from memory with `Trajectory::memory_reader`
 
 ### Changes in supported formats
 
