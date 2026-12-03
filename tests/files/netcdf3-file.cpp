@@ -1,8 +1,12 @@
 // Chemfiles, a modern library for chemistry file reading and writing
 // Copyright (C) Guillaume Fraux and contributors -- BSD license
 
+#include <fstream>
+#include <memory>
+
 #include "catch.hpp"
 #include "chemfiles.hpp"
+#include "chemfiles/files/MemoryBuffer.hpp"
 #include "chemfiles/files/Netcdf3File.hpp"
 #include "chemfiles/utils.hpp"
 #include "helpers.hpp"
@@ -87,6 +91,87 @@ TEST_CASE("Read a NetCDF file") {
     }
 
     // TODO error: wrong type/size/step when reading
+}
+
+TEST_CASE("Read a NetCDF file from memory") {
+    auto content = read_binary_file("data/netcdf/water.nc");
+    auto memory = std::make_shared<MemoryBuffer>(reinterpret_cast<const char*>(content.data()), content.size());
+    netcdf3::Netcdf3File file(memory, File::READ);
+    netcdf3::Netcdf3File reference("data/netcdf/water.nc", File::READ);
+
+    CHECK(file.path() == "<in memory>");
+
+    CHECK(file.attributes().size() == reference.attributes().size());
+    CHECK(file.attribute("Conventions")->as_string() == "AMBER");
+    for (const auto& it: reference.attributes()) {
+        auto attribute = file.attribute(it.first);
+        REQUIRE(attribute);
+        CHECK(attribute->kind() == it.second.kind());
+    }
+
+    REQUIRE(file.dimensions().size() == reference.dimensions().size());
+    for (size_t i = 0; i < file.dimensions().size(); i++) {
+        CHECK(file.dimensions()[i]->name == reference.dimensions()[i]->name);
+        CHECK(file.dimensions()[i]->size == reference.dimensions()[i]->size);
+    }
+
+    CHECK(file.variables().size() == reference.variables().size());
+    CHECK(file.n_records() == reference.n_records());
+    CHECK(file.record_size() == reference.record_size());
+    for (const auto& it: reference.variables()) {
+        auto variable = file.variable(it.first);
+        REQUIRE(variable);
+        CHECK(variable->type() == it.second.type());
+        CHECK(variable->shape() == it.second.shape());
+        CHECK(variable->is_record() == it.second.is_record());
+        CHECK(variable->attributes().size() == it.second.attributes().size());
+    }
+
+    auto atom_types = file.variable("atom_types").value();
+    auto atom_types_ref = reference.variable("atom_types").value();
+    auto types = std::vector<int32_t>();
+    auto types_ref = std::vector<int32_t>();
+    atom_types.read(0, types);
+    atom_types_ref.read(0, types_ref);
+    CHECK(types == types_ref);
+
+    auto coordinates = file.variable("coordinates").value();
+    auto coordinates_ref = reference.variable("coordinates").value();
+    auto positions = std::vector<float>();
+    auto positions_ref = std::vector<float>();
+    coordinates.read(99, positions);
+    coordinates_ref.read(99, positions_ref);
+    CHECK(positions == positions_ref);
+}
+
+TEST_CASE("Read invalid NetCDF data from memory") {
+    auto invalid = std::string("this is not a NetCDF file");
+    auto memory = std::make_shared<MemoryBuffer>(invalid.data(), invalid.size());
+    CHECK_THROWS_AS(netcdf3::Netcdf3File(memory, File::READ), FileError);
+
+    auto tmpfile = NamedTempPath(".nc");
+    {
+        std::ofstream output(tmpfile.path(), std::ios::binary);
+        output << invalid;
+    }
+    CHECK_THROWS_AS(netcdf3::Netcdf3File(tmpfile.path(), File::READ), FileError);
+
+    // an empty buffer is an error when reading, as for an empty file
+    auto empty = std::make_shared<MemoryBuffer>(static_cast<const char*>(nullptr), 0);
+    CHECK_THROWS_AS(netcdf3::Netcdf3File(empty, File::READ), FileError);
+
+    {
+        std::ofstream output(tmpfile.path(), std::ios::binary);
+    }
+    CHECK_THROWS_AS(netcdf3::Netcdf3File(tmpfile.path(), File::READ), FileError);
+}
+
+TEST_CASE("Write NetCDF files to memory is not supported") {
+    auto content = read_binary_file("data/netcdf/water.nc");
+    auto memory = std::make_shared<MemoryBuffer>(reinterpret_cast<const char*>(content.data()), content.size());
+
+    CHECK_THROWS_AS(netcdf3::Netcdf3File(memory, File::WRITE), FileError);
+    CHECK_THROWS_AS(netcdf3::Netcdf3File(memory, File::APPEND), FileError);
 }
 
 static netcdf3::Netcdf3Builder file_builder() {

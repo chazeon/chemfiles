@@ -312,6 +312,9 @@ extern template void Variable::write(size_t step, const double* data, size_t cou
 class Netcdf3File: public BigEndianFile {
 public:
     Netcdf3File(std::string filename, File::Mode mode);
+    /// Read the NetCDF 3 data stored in `memory`. Only `File::READ` mode is
+    /// supported.
+    Netcdf3File(std::shared_ptr<MemoryBuffer> memory, File::Mode mode);
     ~Netcdf3File() override;
 
     // disable moving/copying Netcdf3File since Variable instances take a
@@ -363,6 +366,10 @@ public:
     }
 
 private:
+    /// parse the header of an existing file, the first three bytes of which
+    /// are given in `magic`. Used by both the path and the memory constructors.
+    void read_header(const std::string& magic);
+
     /// skip as many bytes of padding as required from the file to align the
     /// given `size` to 4-bytes
     void skip_padding(int64_t size);

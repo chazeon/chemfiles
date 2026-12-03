@@ -419,7 +419,21 @@ Netcdf3File::Netcdf3File(std::string filename, File::Mode mode):
         throw e;
     }
 
-    if (buffer != "CDF") {
+    this->read_header(buffer);
+}
+
+Netcdf3File::Netcdf3File(std::shared_ptr<MemoryBuffer> memory, File::Mode mode):
+    BigEndianFile(std::move(memory), mode)
+{
+    this->seek(0);
+    auto buffer = std::string(3, '\0');
+    this->read_char(buffer.data(), 3);
+
+    this->read_header(buffer);
+}
+
+void Netcdf3File::read_header(const std::string& magic) {
+    if (magic != "CDF") {
         throw file_error("the file at '{}' is not a valid NetCDF 3 file", this->path());
     }
 
@@ -430,7 +444,7 @@ Netcdf3File::Netcdf3File(std::string filename, File::Mode mode):
 
     if (version == 5) {
         this->use_64bit_header_ = true;
-        if (mode != 'r') {
+        if (this->mode() != 'r') {
             throw file_error(
                 "file at '{}' can not be written, only read: "
                 "64-bit headers are not supported when writting", this->path()
