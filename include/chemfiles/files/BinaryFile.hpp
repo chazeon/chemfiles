@@ -33,8 +33,10 @@ public:
     /// Open the file at the given `path` using the given `mode`
     BinaryFile(std::string path, File::Mode mode);
 
-    /// Read the binary data stored in `memory`. No copy of `memory` is made,
-    /// and only `File::READ` mode is supported.
+    /// Read or write the binary data stored in `memory`. No copy of `memory` is
+    /// made, and `File::APPEND` mode is not supported. Writing requires a
+    /// `MemoryBuffer` that owns its memory, and happens at the current position,
+    /// overwriting existing data and extending the buffer.
     BinaryFile(std::shared_ptr<MemoryBuffer> memory, File::Mode mode);
 
     /// Open the file at the given `path` using the given `mode` as a file with

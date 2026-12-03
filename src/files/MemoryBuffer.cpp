@@ -1,6 +1,7 @@
 // Chemfiles, a modern library for chemistry file reading and writing
 // Copyright (C) Guillaume Fraux and contributors -- BSD license
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -66,18 +67,49 @@ void MemoryBuffer::write(const char* data, size_t size) {
         throw file_error("can not write to read-only MemoryBuffer");
     }
 
-    // +1 to always ensure there is a NULL byte at the end of the buffer
-    if (size > (capacity_ - (len_ + 1))) {
-        auto extra = capacity_;
-        while (size > (capacity_ + extra - (len_ + 1))) {
-            extra *= 2;
-        }
-        this->reserve_extra(extra);
-    }
+    this->ensure_capacity(len_ + size);
 
     auto* start = ptr_ + len_;
     std::copy(data, data + size, start);
     len_ += size;
+}
+
+void MemoryBuffer::write_at(size_t offset, const char* data, size_t size) {
+    if (!this->is_owned()) {
+        throw file_error("can not write to read-only MemoryBuffer");
+    }
+
+    if (offset > len_) {
+        throw file_error(
+            "can not write at offset {} in a MemoryBuffer of size {}, this would leave a gap",
+            offset, len_
+        );
+    }
+
+    if (size > SIZE_MAX - offset) {
+        throw file_error("can not write {} bytes at offset {} in a MemoryBuffer", size, offset);
+    }
+
+    const auto end = offset + size;
+    this->ensure_capacity(end);
+
+    std::copy(data, data + size, ptr_ + offset);
+    if (end > len_) {
+        len_ = end;
+    }
+}
+
+void MemoryBuffer::ensure_capacity(size_t len) {
+    // +1 to always ensure there is a NULL byte at the end of the buffer
+    if (len + 1 <= capacity_) {
+        return;
+    }
+
+    auto extra = capacity_;
+    while (len + 1 > capacity_ + extra) {
+        extra *= 2;
+    }
+    this->reserve_extra(extra);
 }
 
 void MemoryBuffer::reserve_extra(size_t extra) {

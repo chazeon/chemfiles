@@ -53,7 +53,14 @@ public:
         return ptr_;
     }
 
+    /// Append `size` bytes from `data` at the end of the buffer
     void write(const char* data, size_t size);
+
+    /// Write `size` bytes from `data` at the given `offset` in the buffer.
+    /// Existing bytes are overwritten, and the buffer is extended if the
+    /// write goes past its end. `offset` must not be larger than the current
+    /// size, so that the buffer never has holes.
+    void write_at(size_t offset, const char* data, size_t size);
 
     /// Try to decompress the content of this buffer with the given
     /// `compression` format
@@ -64,6 +71,10 @@ private:
     bool is_owned() const {
         return capacity_ != 0;
     }
+
+    /// Make sure the allocation can hold `len` bytes plus the trailing NULL
+    /// byte, growing it if needed
+    void ensure_capacity(size_t len);
 
     /// Reserve additional space for `extra` elements
     void reserve_extra(size_t extra);

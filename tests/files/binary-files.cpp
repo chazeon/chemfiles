@@ -439,17 +439,115 @@ TEST_CASE("Seek, skip and read past the end of binary files in memory") {
 }
 
 TEST_CASE("Write to binary files in memory") {
-    const char content[] = "0123456789";
-    auto memory = std::make_shared<MemoryBuffer>(content, 10);
+    SECTION("big endian") {
+        auto memory = std::make_shared<MemoryBuffer>(8);
+        auto file = BigEndianFile(memory, File::Mode::WRITE);
+        CHECK(file.path() == "<in memory>");
+        CHECK(file.file_size() == 0);
+        CHECK(file.tell() == 0);
 
-    CHECK_THROWS_WITH(
-        BigEndianFile(memory, File::Mode::WRITE),
-        "cannot write (mode 'w') to a binary file in memory"
-    );
-    CHECK_THROWS_WITH(
-        LittleEndianFile(memory, File::Mode::APPEND),
-        "cannot append (mode 'a') to a binary file in memory"
-    );
+        file.write_single_u32(0x01020304);
+        file.write_single_f32(1.0f);
+        CHECK(file.tell() == 8);
+        CHECK(file.file_size() == 8);
+
+        auto expected = std::vector<char> {
+            0x01, 0x02, 0x03, 0x04,
+            0x3f, static_cast<char>(0x80), 0x00, 0x00,
+        };
+        CHECK(std::vector<char>(memory->data(), memory->data() + memory->size()) == expected);
+    }
+
+    SECTION("little endian") {
+        auto memory = std::make_shared<MemoryBuffer>(8);
+        auto file = LittleEndianFile(memory, File::Mode::WRITE);
+
+        file.write_single_u32(0x01020304);
+        CHECK(file.tell() == 4);
+
+        auto expected = std::vector<char> {0x04, 0x03, 0x02, 0x01};
+        CHECK(std::vector<char>(memory->data(), memory->data() + memory->size()) == expected);
+    }
+
+    SECTION("overwrite existing data") {
+        auto memory = std::make_shared<MemoryBuffer>(8);
+        auto file = BigEndianFile(memory, File::Mode::WRITE);
+
+        file.write_char("0123456789", 10);
+        CHECK(file.tell() == 10);
+
+        // overwrite in the middle, the size does not change
+        file.seek(3);
+        file.write_char("abc", 3);
+        CHECK(file.tell() == 6);
+        CHECK(file.file_size() == 10);
+        CHECK(std::string(memory->data(), memory->size()) == "012abc6789");
+
+        // overwrite the end of the data, and extend it
+        file.seek(8);
+        file.write_char("XYZW", 4);
+        CHECK(file.tell() == 12);
+        CHECK(file.file_size() == 12);
+        CHECK(std::string(memory->data(), memory->size()) == "012abc67XYZW");
+    }
+
+    SECTION("writing past the end of the data") {
+        auto memory = std::make_shared<MemoryBuffer>(8);
+        auto file = BigEndianFile(memory, File::Mode::WRITE);
+        file.write_char("0123", 4);
+
+        // seeking past the end is allowed, but writing there is not
+        file.seek(10);
+        CHECK(file.tell() == 10);
+        CHECK_THROWS(file.write_single_char('a'));
+        CHECK(file.tell() == 10);
+        CHECK(file.file_size() == 4);
+        CHECK(std::string(memory->data(), memory->size()) == "0123");
+
+        // writing exactly at the end is fine
+        file.seek(4);
+        file.write_char("45", 2);
+        CHECK(file.file_size() == 6);
+    }
+
+    SECTION("growing the buffer") {
+        auto memory = std::make_shared<MemoryBuffer>(4);
+        auto file = BigEndianFile(memory, File::Mode::WRITE);
+
+        auto data = std::string(10000, 'a');
+        file.write_char(data.data(), data.size());
+        CHECK(file.file_size() == 10000);
+        CHECK(memory->size() == 10000);
+        CHECK(memory->capacity() > memory->size());
+        CHECK(std::string(memory->data(), memory->size()) == data);
+    }
+
+    SECTION("can not write to a read-only buffer") {
+        const char content[] = "0123456789";
+        auto memory = std::make_shared<MemoryBuffer>(content, 10);
+        auto file = BigEndianFile(memory, File::Mode::WRITE);
+
+        CHECK_THROWS_WITH(file.write_single_char('a'), "can not write to read-only MemoryBuffer");
+        CHECK(std::string(memory->data(), memory->size()) == "0123456789");
+    }
+
+    SECTION("can not write to a file opened for reading") {
+        auto memory = std::make_shared<MemoryBuffer>(8);
+        auto file = BigEndianFile(memory, File::Mode::READ);
+
+        CHECK_THROWS_WITH(
+            file.write_single_char('a'),
+            "cannot write to a binary file in memory"
+        );
+    }
+
+    SECTION("append is not supported") {
+        auto memory = std::make_shared<MemoryBuffer>(8);
+        CHECK_THROWS_WITH(
+            LittleEndianFile(memory, File::Mode::APPEND),
+            "cannot append (mode 'a') to a binary file in memory"
+        );
+    }
 }
 
 TEST_CASE("Skip past the end of binary files in memory") {

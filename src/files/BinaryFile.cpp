@@ -154,8 +154,6 @@ BinaryFile::BinaryFile(std::shared_ptr<MemoryBuffer> memory, File::Mode mode):
     assert(memory_ != nullptr);
     if (mode == File::APPEND) {
         throw file_error("cannot append (mode 'a') to a binary file in memory");
-    } else if (mode == File::WRITE) {
-        throw file_error("cannot write (mode 'w') to a binary file in memory");
     }
 }
 
@@ -357,7 +355,21 @@ void BinaryFile::read_char(char* data, size_t count) {
 
 void BinaryFile::write_char(const char* data, size_t count) {
     if (memory_) {
-        throw file_error("cannot write to a binary file in memory");
+        if (this->mode() != File::WRITE) {
+            throw file_error("cannot write to a binary file in memory");
+        }
+        if (count == 0) {
+            return;
+        }
+        if (memory_position_ > memory_->size()) {
+            throw file_error(
+                "failed to write {} bytes to the file at '{}': past the end of the data",
+                count, this->path()
+            );
+        }
+        memory_->write_at(static_cast<size_t>(memory_position_), data, count);
+        memory_position_ += count;
+        return;
     }
 
 #if CHEMFILES_BINARY_FILE_USE_MMAP
