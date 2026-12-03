@@ -53,13 +53,15 @@ public:
         return ptr_;
     }
 
-    /// Append `size` bytes from `data` at the end of the buffer
+    /// Append `size` bytes from `data` at the end of the buffer. `data` must
+    /// not point into this buffer, since growing it may reallocate the memory.
     void write(const char* data, size_t size);
 
     /// Write `size` bytes from `data` at the given `offset` in the buffer.
     /// Existing bytes are overwritten, and the buffer is extended if the
     /// write goes past its end. `offset` must not be larger than the current
-    /// size, so that the buffer never has holes.
+    /// size, so that the buffer never has holes. As for `write`, `data` must
+    /// not point into this buffer.
     void write_at(size_t offset, const char* data, size_t size);
 
     /// Try to decompress the content of this buffer with the given

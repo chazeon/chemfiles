@@ -104,7 +104,8 @@ TEST_CASE("Write to files in memory") {
         CHECK(std::strlen(buffer->data()) == buffer->size());
         CHECK(file.tellpos() == buffer->size());
         CHECK(buffer->size() == 25);
-        CHECK(buffer->capacity() > buffer->size());
+        // 6 -> 12 -> 24 doubling, the extra 24 bytes give 30 in total
+        CHECK(buffer->capacity() == 30);
 
         CHECK_THROWS_WITH(
             file.seekpos(5),
@@ -195,9 +196,9 @@ TEST_CASE("Write at an offset in MemoryBuffer") {
         CHECK(buffer.capacity() == capacity);
         CHECK(buffer.data()[3] == 0);
 
-        // ends at the capacity, the NULL byte needs more room
+        // ends at the capacity, the NULL byte needs more room: 4 -> 8
         buffer.write_at(3, "d", 1);
-        CHECK(buffer.capacity() > capacity);
+        CHECK(buffer.capacity() == 8);
         CHECK(buffer.size() == 4);
         CHECK(std::string(buffer.data(), buffer.size()) == "abcd");
         CHECK(buffer.data()[4] == 0);
@@ -228,5 +229,28 @@ TEST_CASE("Write at an offset in MemoryBuffer") {
         CHECK_THROWS_AS(buffer.write_at(0, data, std::numeric_limits<size_t>::max()), FileError);
         CHECK(buffer.size() == 3);
         CHECK(std::string(buffer.data(), buffer.size()) == "abc");
+    }
+}
+
+TEST_CASE("MemoryBuffer growth when the data fills the capacity") {
+    // the trailing NULL byte must always fit, so a write making the size equal
+    // to the capacity grows the buffer
+    SECTION("a single write that fills the buffer") {
+        auto buffer = MemoryBuffer(4);
+        buffer.write("abcd", 4);
+        CHECK(buffer.size() == 4);
+        CHECK(buffer.capacity() == 8);
+        CHECK(buffer.data()[4] == 0);
+        CHECK(std::string(buffer.data(), buffer.size()) == "abcd");
+    }
+
+    SECTION("a write filling the buffer after a previous write") {
+        auto buffer = MemoryBuffer(4);
+        buffer.write("ab", 2);
+        CHECK(buffer.capacity() == 4);
+        buffer.write("cd", 2);
+        CHECK(buffer.size() == 4);
+        CHECK(buffer.capacity() == 8);
+        CHECK(buffer.data()[4] == 0);
     }
 }

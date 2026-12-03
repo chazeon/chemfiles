@@ -624,6 +624,8 @@ TEST_CASE("Write DCD timesteps to memory") {
     for (size_t i = 0; i < 4; ++i) {
         auto frame = file.read_at(i);
         CHECK(frame.size() == 2);
+        REQUIRE(frame.get("time") != nullopt);
+        REQUIRE(frame.get("simulation_step") != nullopt);
         CHECK(std::abs(frame.get("time")->as_double() - 0.5 * static_cast<double>(i)) < 1e-5);
         CHECK(frame.get("simulation_step")->as_double() == 10.0 * static_cast<double>(i));
     }
