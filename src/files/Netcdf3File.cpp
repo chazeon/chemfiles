@@ -397,6 +397,14 @@ void Variable::write_fill_value(size_t step) {
 
 /******************************************************************************/
 
+/// Check that `memory` is only used for reading, before the buffer is read
+static std::shared_ptr<MemoryBuffer> read_only_memory(std::shared_ptr<MemoryBuffer> memory, File::Mode mode) {
+    if (mode != File::READ) {
+        throw file_error("the NetCDF 3 format can only be read from memory");
+    }
+    return memory;
+}
+
 Netcdf3File::Netcdf3File(std::string filename, File::Mode mode):
     BigEndianFile(std::move(filename), mode)
 {
@@ -423,7 +431,7 @@ Netcdf3File::Netcdf3File(std::string filename, File::Mode mode):
 }
 
 Netcdf3File::Netcdf3File(std::shared_ptr<MemoryBuffer> memory, File::Mode mode):
-    BigEndianFile(std::move(memory), mode)
+    BigEndianFile(read_only_memory(std::move(memory), mode), mode)
 {
     this->seek(0);
     auto buffer = std::string(3, '\0');

@@ -313,7 +313,7 @@ class Netcdf3File: public BigEndianFile {
 public:
     Netcdf3File(std::string filename, File::Mode mode);
     /// Read the NetCDF 3 data stored in `memory`. Only `File::READ` mode is
-    /// supported.
+    /// supported: any other mode throws a `file_error`.
     Netcdf3File(std::shared_ptr<MemoryBuffer> memory, File::Mode mode);
     ~Netcdf3File() override;
 

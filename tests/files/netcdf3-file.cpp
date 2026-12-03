@@ -170,8 +170,14 @@ TEST_CASE("Write NetCDF files to memory is not supported") {
     auto content = read_binary_file("data/netcdf/water.nc");
     auto memory = std::make_shared<MemoryBuffer>(reinterpret_cast<const char*>(content.data()), content.size());
 
-    CHECK_THROWS_AS(netcdf3::Netcdf3File(memory, File::WRITE), FileError);
-    CHECK_THROWS_AS(netcdf3::Netcdf3File(memory, File::APPEND), FileError);
+    CHECK_THROWS_WITH(
+        netcdf3::Netcdf3File(memory, File::WRITE),
+        "the NetCDF 3 format can only be read from memory"
+    );
+    CHECK_THROWS_WITH(
+        netcdf3::Netcdf3File(memory, File::APPEND),
+        "the NetCDF 3 format can only be read from memory"
+    );
 }
 
 static netcdf3::Netcdf3Builder file_builder() {
