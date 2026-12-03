@@ -4,6 +4,7 @@
 #include "catch.hpp"
 #include "chemfiles.hpp"
 #include "helpers.hpp"
+#include "memory-helpers.hpp"
 using namespace chemfiles;
 
 TEST_CASE("Read files in Amber Restart format") {
@@ -128,4 +129,10 @@ TEST_CASE("Write files in Amber Restart format") {
         CHECK(file.size() == 1);
         check_frame(file.read());
     }
+}
+
+TEST_CASE("Read Amber Restart files from memory") {
+    check_memory_read("data/netcdf/water.ncrst", "Amber Restart");
+    check_memory_read("data/netcdf/no-cell.ncrst", "Amber Restart");
+    check_memory_read("data/netcdf/scaled_traj.ncrst", "Amber Restart");
 }

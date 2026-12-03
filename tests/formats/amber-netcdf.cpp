@@ -1,8 +1,11 @@
 // Chemfiles, a modern library for chemistry file reading and writing
 // Copyright (C) Guillaume Fraux and contributors -- BSD license
 
+#include <fstream>
+
 #include "catch.hpp"
 #include "helpers.hpp"
+#include "memory-helpers.hpp"
 #include "chemfiles.hpp"
 using namespace chemfiles;
 
@@ -168,4 +171,40 @@ TEST_CASE("Write files in NetCDF format") {
         check_frame(file.read());
         check_frame(file.read());
     }
+}
+
+TEST_CASE("Read Amber NetCDF files from memory") {
+    check_memory_read("data/netcdf/water.nc", "Amber NetCDF");
+    check_memory_read("data/netcdf/version-5.nc", "Amber NetCDF");
+}
+
+TEST_CASE("Read truncated Amber NetCDF files from memory") {
+    auto content = read_binary_file("data/netcdf/water.nc");
+    const auto* data = reinterpret_cast<const char*>(content.data());
+    const auto size = content.size() / 2;
+
+    auto filename = NamedTempPath(".nc");
+    {
+        std::ofstream file(filename, std::ios::binary);
+        file.write(data, static_cast<std::streamsize>(size));
+    }
+
+    // read every frame, the truncated data must fail at the same point
+    auto read_all = [](Trajectory& trajectory) {
+        for (size_t i = 0; i < trajectory.size(); i++) {
+            trajectory.read_at(i);
+        }
+    };
+
+    auto file = Trajectory(filename);
+    CHECK_THROWS_AS(read_all(file), FileError);
+
+    auto memory = Trajectory::memory_reader(data, size, "Amber NetCDF");
+    CHECK_THROWS_AS(read_all(memory), FileError);
+}
+
+TEST_CASE("Read compressed Amber NetCDF files from memory") {
+    auto content = read_binary_file("data/netcdf/water.nc");
+    const auto* data = reinterpret_cast<const char*>(content.data());
+    CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), "Amber NetCDF / GZ"), FormatError);
 }

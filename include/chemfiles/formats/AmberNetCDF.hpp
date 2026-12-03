@@ -5,6 +5,7 @@
 #define CHEMFILES_FORMAT_AMBER_NETCDF_HPP
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ template <class T> class span;
 class AmberNetCDFBase: public Format {
 public:
     AmberNetCDFBase(std::string convention, std::string path, File::Mode mode, File::Compression compression);
+    AmberNetCDFBase(std::string convention, std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression);
 
     void read(Frame& frame) final;
     void read_at(size_t index, Frame& frame) final;
@@ -72,6 +74,10 @@ protected:
     virtual void initialize(const Frame& frame) = 0;
 
 private:
+    /// Read the variables and attributes of an existing file, shared by the
+    /// path and memory constructors
+    void load_file(File::Mode mode, File::Compression compression);
+
     /// Validate the common bits between AMBER and AMBERRESTART conventions
     void validate_common();
 
@@ -82,6 +88,7 @@ private:
 class AmberTrajectory final: public AmberNetCDFBase {
 public:
     AmberTrajectory(std::string path, File::Mode mode, File::Compression compression);
+    AmberTrajectory(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression);
 
     size_t size() override;
     void initialize(const Frame& frame) override;
@@ -94,6 +101,7 @@ private:
 class AmberRestart final: public AmberNetCDFBase {
 public:
     AmberRestart(std::string path, File::Mode mode, File::Compression compression);
+    AmberRestart(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression);
 
     void write(const Frame& frame) override;
     size_t size() override;
