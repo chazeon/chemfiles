@@ -8,19 +8,19 @@
 > [!NOTE]
 > This is the `integration` branch of a fork of
 > [chemfiles/chemfiles](https://github.com/chemfiles/chemfiles). It is upstream
-> `master` (c4faf056) plus two changes that are proposed upstream but not merged yet:
+> `master` (c192b2df, which includes
+> [#559](https://github.com/chemfiles/chemfiles/pull/559)) plus one change that is
+> proposed upstream but not merged yet:
 >
-> - [#559](https://github.com/chemfiles/chemfiles/pull/559): fix reading the same
->   frame twice from a TPR file
->   ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice));
 > - [#560](https://github.com/chemfiles/chemfiles/pull/560): read TPR, XTC, TRR and
 >   DCD files from memory
->   ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io));
+>   ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io)).
 >
-> and one commit that combines them (the TPR memory reader also records where the
-> file body starts). [chazeon/chemfiles.js](https://github.com/chazeon/chemfiles.js)
-> builds its WASM library from this branch. It is not meant to go upstream, and it
-> will be rebuilt as the pull requests change.
+> [chazeon/chemfiles.js](https://github.com/chazeon/chemfiles.js) builds its WASM
+> library from this branch. It is not meant to go upstream, and it will be rebuilt
+> as the pull request changes. The previous version of this branch, still used by
+> older chemfiles.js commits, is tagged
+> [`integration-2026-12-02`](https://github.com/chazeon/chemfiles/tree/integration-2026-12-02).
 
 
 
