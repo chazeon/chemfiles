@@ -67,6 +67,9 @@ void MemoryBuffer::write(const char* data, size_t size) {
         throw file_error("can not write to read-only MemoryBuffer");
     }
 
+    if (size > SIZE_MAX - len_) {
+        throw file_error("can not write {} bytes to a MemoryBuffer of size {}", size, len_);
+    }
     this->ensure_capacity(len_ + size);
 
     auto* start = ptr_ + len_;
@@ -100,14 +103,28 @@ void MemoryBuffer::write_at(size_t offset, const char* data, size_t size) {
 }
 
 void MemoryBuffer::ensure_capacity(size_t len) {
+    if (len >= SIZE_MAX) {
+        throw file_error("can not grow a MemoryBuffer to {} bytes", len);
+    }
+
     // +1 to always ensure there is a NULL byte at the end of the buffer
     if (len + 1 <= capacity_) {
         return;
     }
 
+    // the new allocation must hold `needed` more bytes than the current one,
+    // growing it by doubling the current capacity as many times as needed
+    const auto needed = len + 1 - capacity_;
     auto extra = capacity_;
-    while (len + 1 > capacity_ + extra) {
+    while (extra < needed) {
+        if (extra > SIZE_MAX / 2) {
+            throw file_error("can not grow a MemoryBuffer to {} bytes", len);
+        }
         extra *= 2;
+    }
+
+    if (extra > SIZE_MAX - capacity_) {
+        throw file_error("can not grow a MemoryBuffer to {} bytes", len);
     }
     this->reserve_extra(extra);
 }
