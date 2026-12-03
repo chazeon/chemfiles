@@ -38,10 +38,11 @@ constructor to manually specify which format to use.
     without going through a file. At this time, all text based files (excluding
     those backed by the Molfiles plugin) support both reading and writing directly
     to memory. The MMTF format supports reading from a memory buffer, but does not
-    support writing. The TPR, XTC, TRR and DCD binary formats support reading from a
-    memory buffer, but not writing, and they need uncompressed input. For the text
-    formats, a compressed GZ, BZ2 or XZ file can be read directly from a memory
-    buffer, but writing compressed files is not supported.
+    support writing. The XTC, TRR and DCD binary formats support reading and writing
+    memory buffers, without compression. The TPR format supports reading from a
+    memory buffer, but not writing, as it has no writer. For the text formats, a
+    compressed GZ, BZ2 or XZ file can be read directly from a memory buffer, but
+    writing compressed files is not supported.
 
 Asking for a new format
 -----------------------
