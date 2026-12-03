@@ -94,6 +94,7 @@ TRRFormat::TRRFormat(std::string path, File::Mode mode, File::Compression compre
 }
 
 static std::shared_ptr<MemoryBuffer> check_memory_mode(std::shared_ptr<MemoryBuffer> memory, File::Mode mode) {
+    // Trajectory::memory_writer only uses File::WRITE, so this is defensive
     if (mode == File::APPEND) {
         throw format_error("the TRR format cannot append to memory");
     }

@@ -184,6 +184,7 @@ DCDFormat::DCDFormat(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File
     if (compression != File::DEFAULT) {
         throw format_error("compression is not supported for DCD files");
     }
+    // Trajectory::memory_writer only uses File::WRITE, so this is defensive
     if (mode == File::APPEND) {
         throw format_error("the DCD format cannot append to memory");
     }
