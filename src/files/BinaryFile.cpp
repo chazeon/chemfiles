@@ -824,3 +824,11 @@ std::unique_ptr<BinaryFile> BinaryFile::open_native(std::string path, File::Mode
     return std::make_unique<BigEndianFile>(std::move(path), mode);
 #endif
 }
+
+std::unique_ptr<BinaryFile> BinaryFile::open_native(std::shared_ptr<MemoryBuffer> memory, File::Mode mode) {
+#if CHEMFILES_BYTE_ORDER == CHEMFILES_LITTLE_ENDIAN
+    return std::make_unique<LittleEndianFile>(std::move(memory), mode);
+#else
+    return std::make_unique<BigEndianFile>(std::move(memory), mode);
+#endif
+}

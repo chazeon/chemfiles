@@ -43,6 +43,10 @@ public:
     /// the current native endianess
     static std::unique_ptr<BinaryFile> open_native(std::string path, File::Mode mode);
 
+    /// Open the binary data stored in `memory` as a file with the current
+    /// native endianess
+    static std::unique_ptr<BinaryFile> open_native(std::shared_ptr<MemoryBuffer> memory, File::Mode mode);
+
     virtual ~BinaryFile() noexcept override;
 
     BinaryFile(const BinaryFile&) = delete;

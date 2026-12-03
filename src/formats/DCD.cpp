@@ -127,6 +127,11 @@ static std::unique_ptr<BinaryFile> open_dcd_file(std::string path, File::Mode mo
 }
 
 static std::unique_ptr<BinaryFile> open_dcd_memory(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, bool& use_64_bit_markers) {
+    if (mode == File::WRITE) {
+        // same endianness as the file writer
+        return BinaryFile::open_native(std::move(memory), mode);
+    }
+
     auto file = LittleEndianFile(memory, mode);
 
     return read_dcd_file(file, [&memory, mode]() {
@@ -179,14 +184,18 @@ DCDFormat::DCDFormat(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File
     if (compression != File::DEFAULT) {
         throw format_error("compression is not supported for DCD files");
     }
-    if (mode != File::READ) {
-        throw format_error("the DCD format cannot write to memory");
+    if (mode == File::APPEND) {
+        throw format_error("the DCD format cannot append to memory");
     }
 
     try {
         file_ = open_dcd_memory(std::move(memory), mode, options_.use_64_bit_markers);
     } catch (const Error& e) {
         throw format_error("unable to open '{}': {}", "<in memory>", e.what());
+    }
+
+    if (mode == File::WRITE) {
+        return;
     }
 
     file_->seek(0);

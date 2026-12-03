@@ -1,6 +1,7 @@
 // Chemfiles, a modern library for chemistry file reading and writing
 // Copyright (C) Guillaume Fraux and contributors -- BSD license
 
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -558,6 +559,44 @@ TEST_CASE("Read DCD files from memory") {
     check_memory_read("data/dcd/mrmd_h2so4-64bit-le.dcd", "DCD");
     check_memory_read("data/dcd/mrmd_h2so4-32bit-be.dcd", "DCD");
     check_memory_read("data/dcd/mrmd_h2so4-64bit-be.dcd", "DCD");
+}
+
+TEST_CASE("Write DCD files to memory") {
+    // these files have timesteps, so the header is back-patched while writing
+    check_memory_write("data/dcd/water.dcd", "DCD", ".dcd");
+    check_memory_write("data/dcd/triclinic-octane-vectors.dcd", "DCD", ".dcd");
+    check_memory_write("data/dcd/mrmd_h2so4-64bit-le.dcd", "DCD", ".dcd");
+    check_memory_write("data/dcd/mrmd_h2so4-32bit-be.dcd", "DCD", ".dcd");
+    check_memory_write("data/dcd/mrmd_h2so4-64bit-be.dcd", "DCD", ".dcd");
+}
+
+TEST_CASE("Write DCD timesteps to memory") {
+    auto cell = UnitCell({10, 12, 11}, {90, 90, 90});
+    auto make_frame = [&](double time, double step) {
+        auto frame = Frame(cell);
+        frame.add_atom(Atom("N"), {1, 2, 3});
+        frame.add_atom(Atom("B"), {0, 0, 0});
+        frame.set("time", time);
+        frame.set("simulation_step", step);
+        return frame;
+    };
+
+    auto memory_file = Trajectory::memory_writer("DCD");
+    for (size_t i = 0; i < 4; ++i) {
+        memory_file.write(make_frame(0.5 * static_cast<double>(i), 10.0 * static_cast<double>(i)));
+    }
+    memory_file.close();
+
+    auto buffer = memory_file.memory_buffer();
+    REQUIRE(buffer != nullopt);
+    auto file = Trajectory::memory_reader(buffer->data(), buffer->size(), "DCD");
+    REQUIRE(file.size() == 4);
+    for (size_t i = 0; i < 4; ++i) {
+        auto frame = file.read_at(i);
+        CHECK(frame.size() == 2);
+        CHECK(std::abs(frame.get("time")->as_double() - 0.5 * static_cast<double>(i)) < 1e-5);
+        CHECK(frame.get("simulation_step")->as_double() == 10.0 * static_cast<double>(i));
+    }
 }
 
 TEST_CASE("Read invalid DCD files from memory") {

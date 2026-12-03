@@ -470,3 +470,9 @@ TEST_CASE("Read TRR files from memory") {
     check_memory_read("data/trr/ubiquitin_d.trr", "TRR");
     check_memory_read("data/trr/cell_shapes.trr", "TRR");
 }
+
+TEST_CASE("Write TRR files to memory") {
+    check_memory_write("data/trr/ubiquitin.trr", "TRR", ".trr");
+    check_memory_write("data/trr/ubiquitin_d.trr", "TRR", ".trr");
+    check_memory_write("data/trr/cell_shapes.trr", "TRR", ".trr");
+}

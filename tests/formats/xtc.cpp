@@ -537,6 +537,11 @@ TEST_CASE("Read XTC files from memory") {
     check_memory_read("data/xtc/cell_shapes.xtc", "XTC");
 }
 
+TEST_CASE("Write XTC files to memory") {
+    check_memory_write("data/xtc/ubiquitin.xtc", "XTC", ".xtc");
+    check_memory_write("data/xtc/cell_shapes.xtc", "XTC", ".xtc");
+}
+
 // Summarize how many frames can be read from a trajectory, and whether reading
 // stopped on an error, to compare the behavior of the file and memory readers
 static std::string read_summary(const std::function<Trajectory()>& open) {

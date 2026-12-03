@@ -84,10 +84,49 @@ inline void check_memory_read(const std::string& path, const std::string& format
         check_frames_match(memory_random.read_at(i), reference[i]);
     }
 
-    // read-only, and no compression, in memory
-    CHECK_THROWS_WITH(Trajectory::memory_writer(format), "the " + format + " format cannot write to memory");
-    CHECK_THROWS_AS(Trajectory::memory_writer(format), FormatError);
+    // no compression in memory
     CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), format + " / GZ"), FormatError);
+}
+
+/// Write the first frames of the file at `path` to a file with the given
+/// `extension` and to memory with `format`, and check that the file and the
+/// memory buffer contain the same bytes. The memory buffer is then read back.
+inline void check_memory_write(const std::string& path, const std::string& format, const std::string& extension) {
+    using namespace chemfiles;
+
+    auto input = Trajectory(path);
+    REQUIRE(input.size() > 0);
+    std::vector<Frame> frames;
+    for (size_t i = 0; i < input.size() && i < 5; ++i) {
+        frames.push_back(input.read_at(i));
+    }
+
+    auto tmpfile = NamedTempPath(extension);
+    auto file = Trajectory(tmpfile.path(), 'w');
+    auto memory_file = Trajectory::memory_writer(format);
+    for (const auto& frame : frames) {
+        file.write(frame);
+        memory_file.write(frame);
+    }
+    file.close();
+    memory_file.close();
+
+    auto content = read_binary_file(tmpfile.path());
+    auto buffer = memory_file.memory_buffer();
+    REQUIRE(buffer != nullopt);
+    CHECK(std::string(buffer->begin(), buffer->end()) == std::string(content.begin(), content.end()));
+
+    // read the memory buffer back, and compare with the file
+    auto from_file = Trajectory(tmpfile.path());
+    auto from_memory = Trajectory::memory_reader(buffer->data(), buffer->size(), format);
+    REQUIRE(from_file.size() == frames.size());
+    REQUIRE(from_memory.size() == frames.size());
+    for (size_t i = 0; i < frames.size(); ++i) {
+        check_frames_match(from_memory.read_at(i), from_file.read_at(i));
+    }
+
+    // compression is not supported in memory
+    CHECK_THROWS_AS(Trajectory::memory_writer(format + " / GZ"), FormatError);
 }
 
 #endif

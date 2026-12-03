@@ -103,19 +103,22 @@ XTCFormat::XTCFormat(std::string path, File::Mode mode, File::Compression compre
     }
 }
 
-static std::shared_ptr<MemoryBuffer> read_only_memory(std::shared_ptr<MemoryBuffer> memory, File::Mode mode) {
-    if (mode != File::READ) {
-        throw format_error("the XTC format cannot write to memory");
+static std::shared_ptr<MemoryBuffer> check_memory_mode(std::shared_ptr<MemoryBuffer> memory, File::Mode mode) {
+    if (mode == File::APPEND) {
+        throw format_error("the XTC format cannot append to memory");
     }
     return memory;
 }
 
 XTCFormat::XTCFormat(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression)
-    : file_(read_only_memory(std::move(memory), mode), mode) {
+    : file_(check_memory_mode(std::move(memory), mode), mode) {
     if (compression != File::DEFAULT) {
         throw format_error("XTC format does not support compression");
     }
-    determine_frame_offsets();
+
+    if (mode == File::READ) {
+        determine_frame_offsets();
+    }
 }
 
 size_t XTCFormat::size() { return frame_positions_.size(); }

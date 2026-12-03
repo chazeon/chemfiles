@@ -292,6 +292,11 @@ TEST_CASE("Read TPR files from memory") {
     check_memory_read("data/tpr/gmx_v2025_d.tpr", "TPR");
 }
 
+TEST_CASE("TPR files can not be written to memory") {
+    CHECK_THROWS_WITH(Trajectory::memory_writer("TPR"), "the TPR format cannot write to memory");
+    CHECK_THROWS_AS(Trajectory::memory_writer("TPR"), chemfiles::FormatError);
+}
+
 TEST_CASE("Read the same TPR frame more than once from memory") {
     auto content = read_binary_file("data/tpr/gmx_v2025_s.tpr");
     const auto* data = reinterpret_cast<const char*>(content.data());
