@@ -45,9 +45,15 @@ static double scale_for_time(std::string unit);
 
 /******************************************************************************/
 
-static std::shared_ptr<MemoryBuffer> read_only_memory(const char* format, std::shared_ptr<MemoryBuffer> memory, File::Mode mode) {
+/// Check the mode and compression before the buffer is read: the NetCDF 3
+/// header is parsed while the file is constructed, which is before the
+/// compression is checked
+static std::shared_ptr<MemoryBuffer> read_only_memory(const char* format, std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression) {
     if (mode != File::READ) {
         throw format_error("the {} format cannot write to memory", format);
+    }
+    if (compression != File::DEFAULT) {
+        throw format_error("compression is not supported with NetCDF format");
     }
     return memory;
 }
@@ -486,7 +492,7 @@ AmberTrajectory::AmberTrajectory(std::string path, File::Mode mode, File::Compre
 }
 
 AmberTrajectory::AmberTrajectory(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression):
-    AmberNetCDFBase("AMBER", read_only_memory("Amber NetCDF", std::move(memory), mode), mode, compression)
+    AmberNetCDFBase("AMBER", read_only_memory("Amber NetCDF", std::move(memory), mode, compression), mode, compression)
 {
     // in-memory files are always initialized, since they can only be read
     try {
@@ -633,7 +639,7 @@ AmberRestart::AmberRestart(std::string path, File::Mode mode, File::Compression 
 }
 
 AmberRestart::AmberRestart(std::shared_ptr<MemoryBuffer> memory, File::Mode mode, File::Compression compression):
-    AmberNetCDFBase("AMBERRESTART", read_only_memory("Amber Restart", std::move(memory), mode), mode, compression)
+    AmberNetCDFBase("AMBERRESTART", read_only_memory("Amber Restart", std::move(memory), mode, compression), mode, compression)
 {
     try {
         this->validate();

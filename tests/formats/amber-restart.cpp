@@ -147,4 +147,11 @@ TEST_CASE("Amber Restart memory writer and compression errors") {
     auto content = read_binary_file("data/netcdf/water.ncrst");
     const auto* data = reinterpret_cast<const char*>(content.data());
     CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), "Amber Restart / GZ"), FormatError);
+
+    // real gzip data is rejected by the compression check, not by the NetCDF parser
+    const auto gzip = std::string("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03", 10);
+    CHECK_THROWS_WITH(
+        Trajectory::memory_reader(gzip.data(), gzip.size(), "Amber Restart / GZ"),
+        "compression is not supported with NetCDF format"
+    );
 }

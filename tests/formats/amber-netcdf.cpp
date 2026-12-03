@@ -189,20 +189,40 @@ TEST_CASE("Read truncated Amber NetCDF files from memory") {
         file.write(data, static_cast<std::streamsize>(size));
     }
 
-    // read every frame, the truncated data must fail at the same point
-    auto read_all = [](Trajectory& trajectory) {
-        for (size_t i = 0; i < trajectory.size(); i++) {
-            trajectory.read_at(i);
+    // read frames until the reader fails, and keep the frames read before
+    struct Outcome {
+        size_t failed_at;
+        std::vector<Frame> frames;
+    };
+    auto read_until_failure = [](Trajectory& trajectory) {
+        auto outcome = Outcome {0, {}};
+        try {
+            for (size_t i = 0; i < trajectory.size(); i++) {
+                outcome.frames.push_back(trajectory.read_at(i));
+                outcome.failed_at = i + 1;
+            }
+        } catch (const FileError&) {
+            // expected: the data after the cut is missing
         }
+        return outcome;
     };
 
     auto file = Trajectory(filename);
     REQUIRE(file.size() > 0);
-    CHECK_THROWS_AS(read_all(file), FileError);
+    auto file_outcome = read_until_failure(file);
 
     auto memory = Trajectory::memory_reader(data, size, "Amber NetCDF");
     REQUIRE(memory.size() > 0);
-    CHECK_THROWS_AS(read_all(memory), FileError);
+    auto memory_outcome = read_until_failure(memory);
+
+    // both readers fail at the same frame, after some frames were read
+    CHECK(file_outcome.failed_at < file.size());
+    CHECK(file_outcome.failed_at > 0);
+    CHECK(memory_outcome.failed_at == file_outcome.failed_at);
+    REQUIRE(memory_outcome.frames.size() == file_outcome.frames.size());
+    for (size_t i = 0; i < file_outcome.frames.size(); i++) {
+        check_frames_match(memory_outcome.frames[i], file_outcome.frames[i]);
+    }
 }
 
 TEST_CASE("Invalid Amber NetCDF conventions from memory") {
@@ -245,6 +265,13 @@ TEST_CASE("Amber NetCDF memory writer and compression errors") {
     auto content = read_binary_file("data/netcdf/water.nc");
     const auto* data = reinterpret_cast<const char*>(content.data());
     CHECK_THROWS_AS(Trajectory::memory_reader(data, content.size(), "Amber NetCDF / GZ"), FormatError);
+
+    // real gzip data is rejected by the compression check, not by the NetCDF parser
+    const auto gzip = std::string("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03", 10);
+    CHECK_THROWS_WITH(
+        Trajectory::memory_reader(gzip.data(), gzip.size(), "Amber NetCDF / GZ"),
+        "compression is not supported with NetCDF format"
+    );
 }
 
 TEST_CASE("Read compressed Amber NetCDF files from memory") {
